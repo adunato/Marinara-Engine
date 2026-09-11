@@ -11,6 +11,7 @@ import { logger, logDebugOverride } from "../lib/logger.js";
 import { isDebugAgentsEnabled } from "../config/runtime-config.js";
 import { readdirSync, existsSync } from "fs";
 import { join, extname } from "path";
+import { z } from "zod";
 import { createChatsStorage } from "../services/storage/chats.storage.js";
 import { createConnectionsStorage } from "../services/storage/connections.storage.js";
 import { createCharactersStorage } from "../services/storage/characters.storage.js";
@@ -115,6 +116,45 @@ function formatScenePromptPreferences(preferences: ScenePromptPreferences | null
     .filter(Boolean)
     .join("\n");
 }
+
+const sceneFullPlanSchema = z
+  .object({
+    name: z.string().trim().min(1),
+    description: z.string(),
+    scenario: z.string(),
+    firstMessage: z.string(),
+    background: z.string().nullable(),
+    characterIds: z.array(z.string()),
+    systemPrompt: z.string(),
+    rating: z.enum(["sfw", "nsfw"]),
+    relationshipHistory: z.string(),
+    participationGuide: z.string(),
+  })
+  .strict();
+
+const sceneCreateRequestSchema = z.discriminatedUnion("intent", [
+  z
+    .object({
+      intent: z.literal("planned"),
+      originChatId: z.string().min(1),
+      initiatorCharId: z.string().nullable(),
+      plan: sceneFullPlanSchema,
+      connectionId: z.string().nullable().optional(),
+      promptPresetId: z.string().nullable().optional(),
+      presetChoices: z.record(z.union([z.string(), z.array(z.string())])).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      intent: z.literal("empty"),
+      originChatId: z.string().min(1),
+      initiatorCharId: z.null(),
+      connectionId: z.string().nullable().optional(),
+    })
+    .strict(),
+]);
+
+const EMPTY_SCENE_NAME = "Scene";
 
 // ──────────────────────────────────────────────
 // Helpers (reused from encounter pattern)
@@ -334,11 +374,18 @@ export async function sceneRoutes(app: FastifyInstance) {
   }
 
   // ───────────────────────── CREATE ─────────────────────────
-  // Creates a new roleplay chat for the scene using the full plan,
-  // injects description as narrator + firstMessage as character message,
-  // stores conversation history as hidden context in metadata.
+  // Creates a new roleplay chat for the scene using either a full plan or the
+  // explicit empty-scene intent. Both paths share the same lifecycle and
+  // linkage; only planned scenes write generated metadata and opening messages.
   app.post<{ Body: SceneCreateRequest }>("/create", async (req, reply) => {
-    const { originChatId, initiatorCharId, plan, connectionId, promptPresetId } = req.body;
+    const parsedRequest = sceneCreateRequestSchema.safeParse(req.body);
+    if (!parsedRequest.success) return reply.status(400).send({ error: "Invalid scene creation request" });
+
+    const request = parsedRequest.data;
+    const { originChatId, initiatorCharId, connectionId } = request;
+    const plan = request.intent === "planned" ? request.plan : null;
+    const promptPresetId = request.intent === "planned" ? request.promptPresetId : undefined;
+    const requestedPresetChoices = request.intent === "planned" ? request.presetChoices : undefined;
 
     // Validate origin chat
     const originChat = await chats.getById(originChatId);
@@ -349,24 +396,24 @@ export async function sceneRoutes(app: FastifyInstance) {
     const prompts = createPromptsStorage(app.db);
     if (selectedPresetId && !(await prompts.getById(selectedPresetId)))
       return reply.status(400).send({ error: "The selected scene prompt preset no longer exists" });
-    const presetChoices = parsePromptPresetChoices(req.body.presetChoices);
+    const presetChoices = parsePromptPresetChoices(requestedPresetChoices);
     const choiceBlocks = selectedPresetId ? await prompts.listChoiceBlocksForPreset(selectedPresetId) : [];
     if (
-      (req.body.presetChoices !== undefined && !presetChoices) ||
+      (requestedPresetChoices !== undefined && !presetChoices) ||
       !areScenePresetChoicesValid(presetChoices, choiceBlocks)
     )
       return reply.status(400).send({ error: "Invalid scene preset choices" });
 
     // Resolve participants — use plan's characterIds if present, else all origin chars
     const originCharIds = parseCharacterIds(originChat.characterIds);
-    const plannedCharIds = parseCharacterIds(plan.characterIds);
+    const plannedCharIds = plan ? parseCharacterIds(plan.characterIds) : [];
     const finalParticipantIds = plannedCharIds.length ? plannedCharIds : originCharIds;
 
-    const finalSystemPrompt = plan.systemPrompt + "\n" + SCENE_GUIDELINES;
+    const finalSystemPrompt = plan ? plan.systemPrompt + "\n" + SCENE_GUIDELINES : null;
 
     // Create the roleplay chat
     const sceneChat = await chats.create({
-      name: plan.name,
+      name: plan?.name ?? EMPTY_SCENE_NAME,
       mode: "roleplay",
       characterIds: finalParticipantIds,
       // Scene linkage is represented by connectedChatId. Reusing the origin's
@@ -380,19 +427,24 @@ export async function sceneRoutes(app: FastifyInstance) {
 
     if (!sceneChat) return reply.status(500).send({ error: "Failed to create scene chat" });
 
-    // Build conversation transcript as hidden context (NOT displayed)
-    const { personaName } = await buildPersonaContext(
-      chars,
-      originChat.personaId,
-      originChat.mode,
-      originChat.personaCharacterId,
-    );
-    const initiatorName = initiatorCharId ? await getCharacterName(chars, initiatorCharId) : "User";
-    const recentMsgs = await getRecentMessages(chats, originChatId, 30);
-    const historyText = recentMsgs
-      .map((m) => `${m.role === "user" ? personaName : initiatorName}: ${stripConversationPromptTimestamps(m.content)}`)
-      .join("\n\n")
-      .slice(-3000);
+    // Build conversation transcript as hidden context for planned scenes only.
+    let historyText = "";
+    if (plan) {
+      const { personaName } = await buildPersonaContext(
+        chars,
+        originChat.personaId,
+        originChat.mode,
+        originChat.personaCharacterId,
+      );
+      const initiatorName = initiatorCharId ? await getCharacterName(chars, initiatorCharId) : "User";
+      const recentMsgs = await getRecentMessages(chats, originChatId, 30);
+      historyText = recentMsgs
+        .map(
+          (m) => `${m.role === "user" ? personaName : initiatorName}: ${stripConversationPromptTimestamps(m.content)}`,
+        )
+        .join("\n\n")
+        .slice(-3000);
+    }
 
     // Store scene metadata on the new chat (single write)
     // Inherit lorebooks from origin chat
@@ -400,22 +452,26 @@ export async function sceneRoutes(app: FastifyInstance) {
     const originLorebookIds = Array.isArray(originMeta.activeLorebookIds) ? originMeta.activeLorebookIds : [];
 
     const existingMeta = parseMetadata(sceneChat);
-    await chats.updateMetadata(sceneChat.id, {
+    const sceneMetadata: Record<string, unknown> = {
       ...existingMeta,
       sceneOriginChatId: originChatId,
       sceneInitiatorCharId: initiatorCharId,
-      sceneDescription: plan.description,
-      sceneScenario: plan.scenario,
-      sceneBackground: plan.background ?? null,
-      sceneSystemPrompt: finalSystemPrompt,
-      sceneRating: plan.rating,
       sceneStatus: "active",
-      sceneConversationContext: historyText,
-      sceneRelationshipHistory: plan.relationshipHistory || null,
-      ...(selectedPresetId && presetChoices ? { presetChoices } : {}),
-      ...(plan.background ? { background: plan.background } : {}),
       ...(originLorebookIds.length ? { activeLorebookIds: originLorebookIds } : {}),
-    });
+    };
+    if (plan) {
+      Object.assign(sceneMetadata, {
+        sceneDescription: plan.description,
+        sceneScenario: plan.scenario,
+        sceneBackground: plan.background ?? null,
+        sceneSystemPrompt: finalSystemPrompt,
+        sceneRating: plan.rating,
+        sceneConversationContext: historyText,
+        sceneRelationshipHistory: plan.relationshipHistory || null,
+        ...(plan.background ? { background: plan.background } : {}),
+      });
+    }
+    await chats.updateMetadata(sceneChat.id, sceneMetadata);
     await chats.updateMetadata(originChatId, {
       ...originMeta,
       activeSceneChatId: sceneChat.id,
@@ -425,31 +481,33 @@ export async function sceneRoutes(app: FastifyInstance) {
     // Bidirectionally link the chats
     await chats.connectChats(originChatId, sceneChat.id);
 
-    // 1. Inject participation guide as a narrator message (visible to user, OOC guidance)
-    if (plan.participationGuide) {
+    if (plan) {
+      // 1. Inject participation guide as a narrator message (visible to user, OOC guidance)
+      if (plan.participationGuide) {
+        await chats.createMessage({
+          chatId: sceneChat.id,
+          role: "narrator",
+          characterId: null,
+          content: plan.participationGuide,
+        });
+      }
+
+      // 2. Inject description + firstMessage as the opening character message
+      const firstMsgCharId = initiatorCharId ?? finalParticipantIds[0] ?? null;
+      const firstMsgParts = [plan.description, "", plan.firstMessage].filter(Boolean);
       await chats.createMessage({
         chatId: sceneChat.id,
-        role: "narrator",
-        characterId: null,
-        content: plan.participationGuide,
+        role: "assistant",
+        characterId: firstMsgCharId,
+        content: firstMsgParts.join("\n"),
       });
     }
 
-    // 2. Inject description + firstMessage as the opening character message
-    const firstMsgCharId = initiatorCharId ?? finalParticipantIds[0] ?? null;
-    const firstMsgParts = [plan.description, "", plan.firstMessage].filter(Boolean);
-    await chats.createMessage({
-      chatId: sceneChat.id,
-      role: "assistant",
-      characterId: firstMsgCharId,
-      content: firstMsgParts.join("\n"),
-    });
-
     return {
       chatId: sceneChat.id,
-      chatName: plan.name,
-      description: plan.description,
-      background: plan.background ?? null,
+      chatName: sceneChat.name,
+      description: plan?.description ?? "",
+      background: plan?.background ?? null,
     } satisfies SceneCreateResponse;
   });
 
