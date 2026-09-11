@@ -117,6 +117,18 @@ function formatScenePromptPreferences(preferences: ScenePromptPreferences | null
     .join("\n");
 }
 
+/** Build the editable, user-authored instructions for a direct empty scene. */
+function buildEmptySceneSystemPrompt(prompt: string | undefined, preferences: ScenePromptPreferences | null): string {
+  const description = typeof prompt === "string" ? prompt.trim().slice(0, 2000) : "";
+  const sections: string[] = [];
+  if (description) {
+    sections.push(["User-provided scene direction:", description].join("\n"));
+  }
+  const preferenceText = formatScenePromptPreferences(preferences);
+  if (preferenceText) sections.push(preferenceText);
+  return sections.join("\n\n");
+}
+
 const sceneFullPlanSchema = z
   .object({
     name: z.string().trim().min(1),
@@ -149,6 +161,15 @@ const sceneCreateRequestSchema = z.discriminatedUnion("intent", [
       intent: z.literal("empty"),
       originChatId: z.string().min(1),
       initiatorCharId: z.null(),
+      prompt: z.string().trim().max(2000).optional(),
+      promptPreferences: z
+        .object({
+          pov: z.enum(["first_person", "second_person", "third_person"]),
+          tense: z.enum(["past", "present", "future"]),
+          extraInstructions: z.string().trim().max(2000).optional(),
+        })
+        .nullable()
+        .optional(),
       connectionId: z.string().nullable().optional(),
     })
     .strict(),
@@ -386,6 +407,9 @@ export async function sceneRoutes(app: FastifyInstance) {
     const plan = request.intent === "planned" ? request.plan : null;
     const promptPresetId = request.intent === "planned" ? request.promptPresetId : undefined;
     const requestedPresetChoices = request.intent === "planned" ? request.presetChoices : undefined;
+    const directPrompt = request.intent === "empty" ? request.prompt : undefined;
+    const directPreferences =
+      request.intent === "empty" ? normalizeScenePromptPreferences(request.promptPreferences) : null;
 
     // Validate origin chat
     const originChat = await chats.getById(originChatId);
@@ -409,7 +433,9 @@ export async function sceneRoutes(app: FastifyInstance) {
     const plannedCharIds = plan ? parseCharacterIds(plan.characterIds) : [];
     const finalParticipantIds = plannedCharIds.length ? plannedCharIds : originCharIds;
 
-    const finalSystemPrompt = plan ? plan.systemPrompt + "\n" + SCENE_GUIDELINES : null;
+    const finalSystemPrompt = plan
+      ? plan.systemPrompt + "\n" + SCENE_GUIDELINES
+      : buildEmptySceneSystemPrompt(directPrompt, directPreferences) || null;
 
     // Create the roleplay chat
     const sceneChat = await chats.create({
@@ -427,80 +453,81 @@ export async function sceneRoutes(app: FastifyInstance) {
 
     if (!sceneChat) return reply.status(500).send({ error: "Failed to create scene chat" });
 
-    // Build conversation transcript as hidden context for planned scenes only.
-    let historyText = "";
-    if (plan) {
-      const { personaName } = await buildPersonaContext(
-        chars,
-        originChat.personaId,
-        originChat.mode,
-        originChat.personaCharacterId,
-      );
-      const initiatorName = initiatorCharId ? await getCharacterName(chars, initiatorCharId) : "User";
-      const recentMsgs = await getRecentMessages(chats, originChatId, 30);
-      historyText = recentMsgs
-        .map(
-          (m) => `${m.role === "user" ? personaName : initiatorName}: ${stripConversationPromptTimestamps(m.content)}`,
-        )
-        .join("\n\n")
-        .slice(-3000);
-    }
-
     // Store scene metadata on the new chat (single write)
     // Inherit lorebooks from origin chat
     const originMeta = parseMetadata(originChat);
     const originLorebookIds = Array.isArray(originMeta.activeLorebookIds) ? originMeta.activeLorebookIds : [];
 
-    const existingMeta = parseMetadata(sceneChat);
-    const sceneMetadata: Record<string, unknown> = {
-      ...existingMeta,
-      sceneOriginChatId: originChatId,
-      sceneInitiatorCharId: initiatorCharId,
-      sceneStatus: "active",
-      ...(originLorebookIds.length ? { activeLorebookIds: originLorebookIds } : {}),
-    };
-    if (plan) {
-      Object.assign(sceneMetadata, {
-        sceneDescription: plan.description,
-        sceneScenario: plan.scenario,
-        sceneBackground: plan.background ?? null,
-        sceneSystemPrompt: finalSystemPrompt,
-        sceneRating: plan.rating,
-        sceneConversationContext: historyText,
-        sceneRelationshipHistory: plan.relationshipHistory || null,
-        ...(plan.background ? { background: plan.background } : {}),
+    let connected = false;
+    try {
+      // CR059 source context is initialized before any other scene state. If
+      // this separate transaction fails, the newly-created scene is removed
+      // below so no partially initialized scene can escape.
+      await chats.replaceContextSources(sceneChat.id, [originChatId]);
+
+      const existingMeta = parseMetadata(sceneChat);
+      const sceneMetadata: Record<string, unknown> = {
+        ...existingMeta,
+        sceneOriginChatId: originChatId,
+        sceneInitiatorCharId: initiatorCharId,
+        sceneStatus: "active",
+        ...(originLorebookIds.length ? { activeLorebookIds: originLorebookIds } : {}),
+      };
+      if (plan) {
+        Object.assign(sceneMetadata, {
+          sceneDescription: plan.description,
+          sceneScenario: plan.scenario,
+          sceneBackground: plan.background ?? null,
+          sceneSystemPrompt: finalSystemPrompt,
+          sceneRating: plan.rating,
+          sceneRelationshipHistory: plan.relationshipHistory || null,
+          ...(plan.background ? { background: plan.background } : {}),
+        });
+      } else if (finalSystemPrompt) {
+        sceneMetadata.sceneSystemPrompt = finalSystemPrompt;
+      }
+      await chats.updateMetadata(sceneChat.id, sceneMetadata);
+      await chats.updateMetadata(originChatId, {
+        ...originMeta,
+        activeSceneChatId: sceneChat.id,
+        sceneBusyCharIds: initiatorCharId ? [initiatorCharId] : finalParticipantIds,
       });
-    }
-    await chats.updateMetadata(sceneChat.id, sceneMetadata);
-    await chats.updateMetadata(originChatId, {
-      ...originMeta,
-      activeSceneChatId: sceneChat.id,
-      sceneBusyCharIds: initiatorCharId ? [initiatorCharId] : finalParticipantIds,
-    });
 
-    // Bidirectionally link the chats
-    await chats.connectChats(originChatId, sceneChat.id);
+      // Bidirectionally link the chats
+      await chats.connectChats(originChatId, sceneChat.id);
+      connected = true;
 
-    if (plan) {
-      // 1. Inject participation guide as a narrator message (visible to user, OOC guidance)
-      if (plan.participationGuide) {
+      if (plan) {
+        // 1. Inject participation guide as a narrator message (visible to user, OOC guidance)
+        if (plan.participationGuide) {
+          await chats.createMessage({
+            chatId: sceneChat.id,
+            role: "narrator",
+            characterId: null,
+            content: plan.participationGuide,
+          });
+        }
+
+        // 2. Inject description + firstMessage as the opening character message
+        const firstMsgCharId = initiatorCharId ?? finalParticipantIds[0] ?? null;
+        const firstMsgParts = [plan.description, "", plan.firstMessage].filter(Boolean);
         await chats.createMessage({
           chatId: sceneChat.id,
-          role: "narrator",
-          characterId: null,
-          content: plan.participationGuide,
+          role: "assistant",
+          characterId: firstMsgCharId,
+          content: firstMsgParts.join("\n"),
         });
       }
-
-      // 2. Inject description + firstMessage as the opening character message
-      const firstMsgCharId = initiatorCharId ?? finalParticipantIds[0] ?? null;
-      const firstMsgParts = [plan.description, "", plan.firstMessage].filter(Boolean);
-      await chats.createMessage({
-        chatId: sceneChat.id,
-        role: "assistant",
-        characterId: firstMsgCharId,
-        content: firstMsgParts.join("\n"),
-      });
+    } catch (error) {
+      try {
+        if (connected) await chats.disconnectChat(sceneChat.id);
+        await chats.updateMetadata(originChatId, originMeta);
+        await chats.remove(sceneChat.id);
+      } catch (cleanupError) {
+        logger.error(cleanupError, "[scene/create] Failed to clean up partial scene %s", sceneChat.id);
+      }
+      logger.error(error, "[scene/create] Failed to initialize scene %s", sceneChat.id);
+      return reply.status(500).send({ error: "Failed to initialize scene" });
     }
 
     return {

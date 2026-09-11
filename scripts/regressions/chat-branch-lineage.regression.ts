@@ -319,6 +319,12 @@ try {
   const sceneChat = (await app.inject({ method: "GET", url: `/api/chats/${sceneChatId}` })).json();
   assert.equal(sceneChat.mode, "roleplay");
   assert.equal(sceneChat.groupId, null, "A converted scene must not join the conversation branch group");
+  assert.equal("sceneConversationContext" in sceneChat.metadata, false, "Planned scenes must use live source context");
+  const plannedSources = (await app.inject({ method: "GET", url: `/api/chats/${sceneChatId}/context-sources` })).json();
+  assert.deepEqual(
+    plannedSources.map((source: { sourceChatId: string }) => source.sourceChatId),
+    [conversation.id],
+  );
 
   const emptySceneOrigin = await create("Direct scene origin", "conversation");
   const emptySceneResponse = await app.inject({
@@ -328,6 +334,12 @@ try {
       intent: "empty",
       originChatId: emptySceneOrigin.id,
       initiatorCharId: null,
+      prompt: "A moonlit rooftop <with a secret>",
+      promptPreferences: {
+        pov: "second_person",
+        tense: "past",
+        extraInstructions: "Keep the pacing intimate.",
+      },
     },
   });
   assert.equal(emptySceneResponse.statusCode, 200);
@@ -339,19 +351,30 @@ try {
   for (const key of [
     "sceneDescription",
     "sceneScenario",
-    "sceneSystemPrompt",
     "sceneConversationContext",
     "sceneRelationshipHistory",
     "sceneRating",
   ]) {
     assert.equal(key in emptySceneChat.metadata, false, `Empty scenes must omit generated metadata: ${key}`);
   }
+  assert.match(emptySceneChat.metadata.sceneSystemPrompt, /User-provided scene direction:/u);
+  assert.match(emptySceneChat.metadata.sceneSystemPrompt, /A moonlit rooftop <with a secret>/u);
+  assert.match(emptySceneChat.metadata.sceneSystemPrompt, /POV: Second Person/u);
+  assert.match(emptySceneChat.metadata.sceneSystemPrompt, /Tense: Past/u);
+  assert.match(emptySceneChat.metadata.sceneSystemPrompt, /Keep the pacing intimate\./u);
   const emptySceneMessages = (
     await app.inject({ method: "GET", url: `/api/chats/${emptySceneChatId}/messages` })
   ).json();
   assert.equal(emptySceneMessages.length, 0, "Empty scenes must not contain opening messages");
   const linkedOrigin = (await app.inject({ method: "GET", url: `/api/chats/${emptySceneOrigin.id}` })).json();
   assert.equal(linkedOrigin.metadata.activeSceneChatId, emptySceneChatId);
+  const emptySources = (
+    await app.inject({ method: "GET", url: `/api/chats/${emptySceneChatId}/context-sources` })
+  ).json();
+  assert.deepEqual(
+    emptySources.map((source: { sourceChatId: string }) => source.sourceChatId),
+    [emptySceneOrigin.id],
+  );
 
   const distinctSceneGroupId = "scene-owned-branch-group";
   const distinctScenePatch = await app.inject({

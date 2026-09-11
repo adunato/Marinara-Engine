@@ -122,6 +122,8 @@ export async function startSceneWithPromptPreferences(options: StartSceneOptions
 /** Create a linked scene directly, without planning or generated opening content. */
 export async function startEmptyScene(options: {
   chatId: string;
+  prompt?: string;
+  promptPreferences?: ScenePromptPreferences | null;
   connectionId?: string | null;
   onCreated?: (response: SceneCreateResponse) => void;
 }): Promise<SceneCreateResponse | null> {
@@ -131,6 +133,8 @@ export async function startEmptyScene(options: {
       intent: "empty",
       originChatId: options.chatId,
       initiatorCharId: null,
+      prompt: options.prompt?.trim() ?? "",
+      promptPreferences: options.promptPreferences ?? null,
       connectionId: options.connectionId ?? null,
     });
 

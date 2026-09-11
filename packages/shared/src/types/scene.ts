@@ -91,6 +91,10 @@ export interface EmptySceneCreateRequest {
   originChatId: string;
   /** Direct scenes are user-initiated and derive participants from the origin. */
   initiatorCharId: null;
+  /** Optional user-authored direction retained as editable scene instructions. */
+  prompt?: string;
+  /** Writing preferences retained as editable scene instructions. */
+  promptPreferences?: ScenePromptPreferences | null;
   /** Connection to use for the scene's generations. */
   connectionId?: string | null;
 }
