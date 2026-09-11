@@ -40,6 +40,7 @@ These settings are read only at startup. Changing one needs a restart, and the l
 - `MARINARA_ENV_FILE`, `MARINARA_ENV_WATCH`, `TZ`
 - `AUTO_OPEN_BROWSER`, `AUTO_CREATE_DEFAULT_CONNECTION`
 - `LOG_DISABLE_REQUEST_LOGGING`, `LOG_FORMAT`
+- `PHOENIX_LLM_TRACING_ENABLED`, `PHOENIX_COLLECTOR_ENDPOINT`, `PHOENIX_PROJECT`, `PHOENIX_API_KEY`
 - `STORAGE_CACHE_WINDOWS_BOOT_ID`, `SHUTDOWN_WINDOWS_CONSOLE_SIGNALS`, `SHUTDOWN_FORCE_EXIT_ON_REPEAT`
 - Image, video, sprite and ComfyUI timeouts and poll settings: `IMAGE_GEN_TIMEOUT_MS`, `IMAGE_GEN_MAX_RESPONSE_BYTES`, `VIDEO_GEN_TIMEOUT_MS`, `VIDEO_GEN_MAX_RESPONSE_BYTES`, `SPRITE_GENERATION_TIMEOUT_MS`, `SPRITE_ANIMATED_FFMPEG_TIMEOUT_MS`, `COMFYUI_GEN_TIMEOUT` and the four `*_VIDEO_POLL_INTERVAL_MS` settings
 
@@ -124,6 +125,22 @@ To keep your data on a network share, point `DATA_DIR` at a folder on it and mak
 | `LOG_FORMAT` | automatic | `pretty` prints readable lines everywhere, for example to read **Debug mode** prompts in `docker logs`. `json` prints one JSON object per line. Needs a restart. |
 
 In a terminal, the server prints readable lines. Elsewhere, such as Docker logs, a production server prints JSON lines. The Termux launcher asks for readable lines. Browser logging is separate and not controlled by `LOG_LEVEL`.
+
+### Searchable LLM traces with Phoenix
+
+Marinara can send a trace of each text-generation request to an [Arize Phoenix](https://arize.com/docs/phoenix) server, where you can search prompts, responses, tools, model parameters, token usage, errors and timing. Tracing is off by default.
+
+Traces contain your prompts and the model's replies, so send them only to a place you trust. Images, files, audio and video are left out and only counted. Embedding requests and the built-in on-device model are not traced. If Phoenix is not running, requests work as usual.
+
+To run Phoenix on this computer with Docker, run `pnpm phoenix:up`, or open `start_phoenix.bat` on Windows. Then set these values in `.env`, restart Marinara and open `http://localhost:6007`:
+
+```
+PHOENIX_LLM_TRACING_ENABLED=true
+PHOENIX_COLLECTOR_ENDPOINT=http://localhost:6007
+PHOENIX_PROJECT=marinara-engine
+```
+
+`pnpm phoenix:down` stops Phoenix and keeps its data in a Docker volume. Setting `PHOENIX_API_KEY`, or a collector address other than the one above, also turns tracing on. If Marinara runs in Docker and Phoenix runs on the host, use `http://host.docker.internal:6007`.
 
 ## Timeouts
 
