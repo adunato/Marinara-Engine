@@ -122,6 +122,7 @@ import { AgentPromptTemplateSelect } from "./AgentPromptTemplateSelect";
 import { HapticConnectionPanel } from "./HapticConnectionPanel";
 import { HAPTIC_SENSITIVITY_OPTIONS } from "./haptic-sensitivity-options";
 import { ChatModeIcon } from "./ChatModeIcon";
+import { ChatContextSourcesPicker } from "./ChatContextSourcesPicker";
 import { SettingsSwitch } from "../panels/settings/SettingControls";
 import { ChoiceSelectionModal } from "../presets/ChoiceSelectionModal";
 import { SecretPlotPanel } from "../agents/SecretPlotPanel";
@@ -7246,6 +7247,18 @@ export function ChatSettingsDrawer({
                   onWebhookUrlChange={(discordWebhookUrl) => updateMeta.mutate({ id: chat.id, discordWebhookUrl })}
                 />
               </div>
+            </Section>
+          )}
+
+          {isRoleplayMode && (
+            <Section
+              id="chat-context-sources"
+              style={{ order: CHAT_SETTINGS_ORDER.connectedChat + 1 }}
+              label={localizeUi("ui.chat.chatsettingsdrawer.sourceChats")}
+              icon={<MessageCircle size="0.875rem" />}
+              help={localizeUi("ui.chat.chatsettingsdrawer.chooseReadOnlyChatsWhoseCompleteCurrentDayTranscript")}
+            >
+              <ChatContextSourcesPicker chatId={chat.id} />
             </Section>
           )}
 

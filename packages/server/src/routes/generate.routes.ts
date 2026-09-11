@@ -299,6 +299,7 @@ import {
   findTrackerContextInsertIndex,
   formatConversationInstructionsForWrap,
   extractFileAttachmentInputs,
+  hasProviderMessagePayload,
   buildGenerationGuideInstruction,
   findInventoryTrackerAcquisitions,
   buildUserMessageRegenerationPromptFromSource,
@@ -366,6 +367,7 @@ import {
 import { appendConversationCustomAssetAdvertisements } from "./generate/conversation-custom-assets.js";
 import { injectConnectedConversationPromptBlocks } from "./generate/connected-conversation-injections.js";
 import { resolveConversationConnectedChatContext } from "./generate/conversation-connected-context.js";
+import { compileCurrentDaySources } from "../services/conversation/current-day-context.service.js";
 import {
   buildConversationCurrentContextBlock,
   replaceConversationContextBlockForTarget,
@@ -4274,7 +4276,47 @@ export async function generateRoutes(app: FastifyInstance) {
         if (convoAwarenessBlock) {
           const firstUserIdx = finalMessages.findIndex((m) => m.role === "user" || m.role === "assistant");
           const insertAt = firstUserIdx >= 0 ? firstUserIdx : finalMessages.length;
-          finalMessages.splice(insertAt, 0, { role: "system", content: convoAwarenessBlock });
+          finalMessages.splice(insertAt, 0, {
+            role: "system",
+            content: convoAwarenessBlock,
+            contextKind: "injection",
+            contextBoundary: "atomic",
+            contextLabel: "cr059-current-day-awareness",
+          });
+        }
+
+        // CR059: explicit, directional source chats are available to normal
+        // Roleplay/Scene generations. Resolve their current-day transcripts at
+        // generation time; regeneration deliberately replays its existing path.
+        if (chatMode === "roleplay" && !input.regenerateMessageId && !input.impersonate) {
+          const sourceLinks = await chats.listContextSources(input.chatId);
+          const sourceChats = (await Promise.all(sourceLinks.map((link) => chats.getById(link.sourceChatId)))).filter(
+            (source): source is NonNullable<typeof source> =>
+              !!source &&
+              source.id !== input.chatId &&
+              (source.mode === "conversation" || source.mode === "roleplay" || source.mode === "game"),
+          );
+          const sourceBlock = await compileCurrentDaySources({
+            db: app.db,
+            sources: sourceChats,
+            wrapFormat,
+            explicit: true,
+          });
+          if (sourceBlock) {
+            finalMessages.splice(
+              finalMessages.findIndex((message) => message.role === "user" || message.role === "assistant") >= 0
+                ? finalMessages.findIndex((message) => message.role === "user" || message.role === "assistant")
+                : finalMessages.length,
+              0,
+              {
+                role: "system",
+                content: sourceBlock,
+                contextKind: "injection",
+                contextBoundary: "atomic",
+                contextLabel: "cr059-current-day-sources",
+              },
+            );
+          }
         }
 
         // ── Memory recall: semantic retrieval of relevant past conversation fragments ──
@@ -6886,10 +6928,34 @@ export async function generateRoutes(app: FastifyInstance) {
               role: message.role,
               content: message.content,
               ...(message.contextKind ? { contextKind: message.contextKind } : {}),
+              ...(message.contextBoundary ? { contextBoundary: message.contextBoundary } : {}),
+              ...(message.contextLabel ? { contextLabel: message.contextLabel } : {}),
               ...(message.images?.length ? { images: message.images } : {}),
               ...(message.files?.length ? { files: message.files } : {}),
               ...(message.providerMetadata ? { providerMetadata: message.providerMetadata } : {}),
             }));
+
+          const mergeProviderAdjacentMessages = (messages: ChatMessage[]): ChatMessage[] => {
+            const merged: ChatMessage[] = [];
+            for (const message of messages) {
+              if (!hasProviderMessagePayload(message)) continue;
+              const last = merged[merged.length - 1];
+              if (last && last.role === message.role && !last.contextBoundary && !message.contextBoundary) {
+                last.content = `${last.content}\n\n${message.content}`;
+                delete last.contextKind;
+                if (message.images?.length) last.images = [...(last.images ?? []), ...message.images];
+                if (message.files?.length) last.files = [...(last.files ?? []), ...message.files];
+                if (message.providerMetadata) last.providerMetadata = message.providerMetadata;
+              } else {
+                merged.push({
+                  ...message,
+                  ...(message.images?.length ? { images: [...message.images] } : {}),
+                  ...(message.files?.length ? { files: message.files.map((file) => ({ ...file })) } : {}),
+                });
+              }
+            }
+            return merged;
+          };
 
           // Private state enters only the final responder request, after shared agent context.
           const publicRoleplayPrompt =
@@ -6988,11 +7054,13 @@ export async function generateRoutes(app: FastifyInstance) {
           }
 
           const prepareProviderMessages = (messages: ChatMessage[]): ChatMessage[] => {
-            return postProcessMessages(messages, {
-              ...parseStoredGenerationParameters(resolvedPreset?.parameters),
-              ...providerRuntime.connectionParams,
-              ...providerRuntime.chatParams,
-            });
+            return mergeProviderAdjacentMessages(
+              postProcessMessages(messages, {
+                ...parseStoredGenerationParameters(resolvedPreset?.parameters),
+                ...providerRuntime.connectionParams,
+                ...providerRuntime.chatParams,
+              }),
+            );
           };
 
           let advancedMemoryReceipt: AdvancedMemoryReceipt | undefined;
@@ -7037,6 +7105,7 @@ export async function generateRoutes(app: FastifyInstance) {
             );
           }
           let finalPromptSent: ChatMessage[] = [];
+          const emittedContextWarnings = new Set<string>();
           const rememberMainPromptPreviewForAgents = (messages: ChatMessage[]) => {
             agentContext.memory._mainPromptPreview = promptPreviewForAgents(publicRoleplayPrompt ?? messages);
           };
@@ -7067,6 +7136,19 @@ export async function generateRoutes(app: FastifyInstance) {
             });
             finalPromptSent = fit.messages;
             effectiveMaxTokensForSend = fit.maxTokensForSend;
+            for (const label of fit.degradedContextLabels ?? []) {
+              if (emittedContextWarnings.has(label)) continue;
+              emittedContextWarnings.add(label);
+              sendSseEvent(reply, {
+                type: "context_warning",
+                data: {
+                  code: "cr059_current_day_context_degraded",
+                  label,
+                  message:
+                    "Current-day chat context exceeded the available model window and was omitted as a complete block; no transcript message was partially sliced.",
+                },
+              });
+            }
             return fit.messages;
           };
 

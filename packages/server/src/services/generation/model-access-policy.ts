@@ -82,10 +82,11 @@ export function fitMessagesForModelAccess(args: {
   maxTokens?: number;
   tools?: ChatOptions["tools"];
   responseFormat?: ChatOptions["responseFormat"];
-}): { messages: ChatMessage[]; maxTokensForSend?: number } {
+}): { messages: ChatMessage[]; maxTokensForSend?: number; degradedContextLabels?: string[] } {
   const fit = fitMessagesToModelAccessContext(args);
   return {
     messages: fit.messages,
     maxTokensForSend: fit.maxTokens ?? args.maxTokens,
+    degradedContextLabels: fit.degradedContextLabels,
   };
 }
