@@ -34,6 +34,7 @@ import {
   type PromptAttachment,
 } from "../generation/prompt-attachments.js";
 import { resolveBaseUrl } from "../generation/connection-base-url.js";
+import { resolveStoredChatOptions } from "../generation/generation-parameters.js";
 import { MARI_GUIDED_SEQUENCES } from "./guided-sequences.js";
 import {
   getFileStorageDir,
@@ -2839,9 +2840,11 @@ ${sections.join("\n\n")}
     const defaultParameters = parseJsonObject(connection.defaultParameters);
     const customParameters = isRecord(defaultParameters?.customParameters) ? defaultParameters.customParameters : {};
     const enabledParameters = normalizeGenerationParameterSendMap(defaultParameters?.enabledParameters);
-    const disableHiddenReasoning =
-      enabledParameters?.reasoningEffort !== false &&
-      (isLocalSidecarConnection(connection) || connection.provider.toLowerCase() !== "custom");
+    const storedChatOptions = resolveStoredChatOptions(
+      connection.defaultParameters,
+      connection.provider,
+      connection.model,
+    );
     const verbosity = normalizeMariVerbosity(defaultParameters?.verbosity);
     return {
       model: connection.model,
@@ -2855,13 +2858,9 @@ ${sections.join("\n\n")}
       openrouterProvider: connection.openrouterProvider,
       responseFormat: professorMariWorkspaceResponseFormat(connection.provider),
       customParameters: mergeCustomParameters(customParameters, null),
-      enabledParameters: !disableHiddenReasoning
-        ? enabledParameters
-        : { ...(enabledParameters ?? {}), reasoningEffort: true },
-      // Mari's command protocol is JSON. Hidden reasoning can consume the whole
-      // response before local OpenAI-compatible servers emit the JSON frame.
-      reasoningEffort: disableHiddenReasoning ? "none" : undefined,
-      verbosity,
+      enabledParameters: storedChatOptions.enabledParameters ?? enabledParameters,
+      reasoningEffort: storedChatOptions.reasoningEffort,
+      verbosity: storedChatOptions.verbosity ?? verbosity,
       signal,
       onThinking,
     };
