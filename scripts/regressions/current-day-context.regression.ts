@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { filterCurrentLogicalDayMessages } from "../../packages/server/src/services/conversation/current-day-context.service.js";
+import {
+  filterCurrentLogicalDayMessages,
+  shouldInjectExplicitCurrentDaySources,
+} from "../../packages/server/src/services/conversation/current-day-context.service.js";
 import { fitMessagesToContext } from "../../packages/server/src/services/llm/base-provider.js";
 
 const now = new Date("2026-09-11T12:00:00.000Z");
@@ -85,3 +88,19 @@ assert.equal(
   false,
 );
 console.log("atomic overflow regression passed");
+
+for (const generationKind of ["normal", "regenerate", "impersonate"] as const) {
+  assert.equal(
+    shouldInjectExplicitCurrentDaySources({ chatMode: "roleplay", generationKind }),
+    true,
+    `explicit Roleplay/Scene sources must survive ${generationKind} generation`,
+  );
+}
+for (const chatMode of ["conversation", "game"] as const) {
+  assert.equal(
+    shouldInjectExplicitCurrentDaySources({ chatMode, generationKind: "normal" }),
+    false,
+    `${chatMode} targets must not receive explicit Roleplay/Scene source context`,
+  );
+}
+console.log("explicit source generation-kind regression passed");

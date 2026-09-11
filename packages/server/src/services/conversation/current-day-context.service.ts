@@ -14,6 +14,19 @@ import {
 } from "./timezone.js";
 
 export type ContextSourceMode = "conversation" | "roleplay" | "game";
+export type ExplicitSourceGenerationKind = "normal" | "regenerate" | "impersonate";
+
+/**
+ * Explicit source chats are part of the Roleplay/Scene prompt contract for
+ * every generation kind. Scene chats use the roleplay mode internally.
+ * Automatic Conversation awareness has its own replay guard and is unrelated.
+ */
+export function shouldInjectExplicitCurrentDaySources(args: {
+  chatMode: string;
+  generationKind: ExplicitSourceGenerationKind;
+}): boolean {
+  return args.chatMode === "roleplay";
+}
 
 export type CurrentDayChatRow = {
   id: string;
