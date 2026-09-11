@@ -10,7 +10,7 @@ import { createCharacterDailyMemoryRetrievalService } from "./character-daily-me
 import { resolveFormationConnection } from "./character-daily-memories/formation.service.js";
 import { projectPersona } from "./personas/persona-projector.js";
 import { executeToolCallForModel } from "./tools/tool-executor.js";
-import type { ChatMessage, LLMToolDefinition } from "./llm/base-provider.js";
+import type { ChatMessage, ChatOptions, LLMToolDefinition } from "./llm/base-provider.js";
 
 type CharacterBriefingDependencies = { db: DB };
 type Entity = { type: "character" | "persona" | "lorebook"; id: string; label: string; data: unknown };
@@ -34,6 +34,24 @@ export function shouldStreamCharacterBriefingToolRound(
   hasTools: boolean,
 ): boolean {
   return hasTools && providerType?.trim().toLowerCase() === "nanogpt";
+}
+
+export function buildCharacterBriefingRoundOptions(
+  connection: {
+    model: string;
+    providerType: string;
+    reasoningEffort?: ChatOptions["reasoningEffort"];
+  },
+  round: number,
+): Pick<ChatOptions, "model" | "stream" | "reasoningEffort" | "tools" | "responseFormat"> {
+  const hasTools = round < 3;
+  return {
+    model: connection.model,
+    stream: shouldStreamCharacterBriefingToolRound(connection.providerType, hasTools),
+    ...(connection.reasoningEffort !== undefined ? { reasoningEffort: connection.reasoningEffort } : {}),
+    tools: hasTools ? [briefingTool] : undefined,
+    responseFormat: hasTools ? undefined : { type: "json_object" },
+  };
 }
 
 function parseCard(data: unknown): Record<string, unknown> {
@@ -140,13 +158,12 @@ export function createCharacterBriefingService({ db }: CharacterBriefingDependen
         ].join("\n\n"),
       },
     ];
+    let completedToolExchange = false;
     for (let round = 0; round < 4; round += 1) {
-      const result = await connection.provider.chatComplete(messages, {
-        model: connection.model,
-        stream: shouldStreamCharacterBriefingToolRound(connection.providerType, round < 3),
-        tools: round < 3 ? [briefingTool] : undefined,
-        responseFormat: round < 3 ? undefined : { type: "json_object" },
-      });
+      const result = await connection.provider.chatComplete(
+        messages,
+        buildCharacterBriefingRoundOptions(connection, round),
+      );
       if (result.toolCalls?.length) {
         messages.push({ role: "assistant", content: result.content ?? "", tool_calls: result.toolCalls });
         for (const call of result.toolCalls) {
@@ -158,7 +175,19 @@ export function createCharacterBriefingService({ db }: CharacterBriefingDependen
           });
           messages.push({ role: "tool", content: toolResult, tool_call_id: call.id });
         }
+        completedToolExchange = true;
         continue;
+      }
+
+      // A tool-enabled round may stop with ordinary prose after the model has
+      // received a memory result. That response is not the slot replacement;
+      // ask once for the dedicated tools-disabled JSON result instead.
+      if (completedToolExchange && round < 3) {
+        const finalResult = await connection.provider.chatComplete(
+          messages,
+          buildCharacterBriefingRoundOptions(connection, 3),
+        );
+        return parseTerminal(finalResult.content ?? "");
       }
       return parseTerminal(result.content ?? "");
     }

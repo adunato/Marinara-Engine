@@ -8,6 +8,7 @@ import { getLocalSidecarProvider, LOCAL_SIDECAR_MODEL } from "../llm/local-sidec
 import { createLLMProvider } from "../llm/provider-registry.js";
 import { withConnectionFallbackProvider } from "../llm/connection-fallback-provider.js";
 import { resolveBaseUrl } from "../generation/connection-base-url.js";
+import { resolveStoredChatOptions } from "../generation/generation-parameters.js";
 import { createConnectionsStorage } from "../storage/connections.storage.js";
 import {
   createCharacterDailyMemoriesStorage,
@@ -20,6 +21,7 @@ type FormationConnection = {
   model: string;
   connectionId: string;
   providerType: string;
+  reasoningEffort?: import("../llm/base-provider.js").ChatOptions["reasoningEffort"];
 };
 type SourceMessage = {
   role: "user" | "assistant" | "narrator";
@@ -224,6 +226,7 @@ export async function resolveFormationConnection(
     };
   const baseUrl = resolveBaseUrl(primary);
   if (!baseUrl || primary.provider === "image_generation" || primary.provider === "video_generation") return null;
+  const storedOptions = resolveStoredChatOptions(primary.defaultParameters, primary.provider, primary.model);
   const provider = createLLMProvider(
     primary.provider,
     baseUrl,
@@ -249,6 +252,7 @@ export async function resolveFormationConnection(
     model: primary.model,
     connectionId: primary.id,
     providerType: primary.provider,
+    reasoningEffort: storedOptions.reasoningEffort,
   };
 }
 
