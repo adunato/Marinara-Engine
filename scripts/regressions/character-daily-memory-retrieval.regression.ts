@@ -4,6 +4,9 @@ import { fileURLToPath } from "node:url";
 import type { CharacterDailyMemory } from "@marinara-engine/shared";
 import {
   buildCharacterDailyMemoryConversationQuery,
+  buildCharacterDailyMemoryRoleplayPromptBlock,
+  buildCharacterDailyMemoryRoleplayQuery,
+  injectCharacterDailyMemoryRoleplayPromptBlock,
   normalizeCharacterDailyMemoryRetrievalSettings,
   rankCharacterDailyMemories,
 } from "../../packages/server/src/services/character-daily-memories/retrieval.service.js";
@@ -80,6 +83,42 @@ assert.equal(
   "Conversation retrieval derives its query from the last N visible messages for the owning character",
 );
 
+assert.equal(
+  buildCharacterDailyMemoryRoleplayQuery(
+    [
+      { role: "user", content: "older" },
+      { role: "user", content: "hidden", extra: JSON.stringify({ hiddenFromAI: true }) },
+      { role: "user", content: "private", extra: JSON.stringify({ hiddenFromAICharacterIds: ["jace-voss"] }) },
+      { role: "user", content: "latest visible" },
+    ],
+    "jace-voss",
+  ),
+  "latest visible",
+  "Roleplay retrieval must use the latest applicable visible user message",
+);
+assert.equal(
+  buildCharacterDailyMemoryRoleplayQuery(
+    [{ role: "user", content: "hidden", extra: JSON.stringify({ hiddenFromAI: true }) }],
+    "jace-voss",
+  ),
+  "",
+  "Roleplay retrieval must no-op when no applicable user message is visible",
+);
+
+const roleplayMemoryText = 'A memory leaf may contain <scenario>tags</scenario> and "quoted" text.';
+const roleplayMemoryBlock = buildCharacterDailyMemoryRoleplayPromptBlock([{ text: roleplayMemoryText }]);
+assert.match(roleplayMemoryBlock, /<character_daily_memories>/u);
+assert.match(roleplayMemoryBlock, new RegExp(roleplayMemoryText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u"));
+assert.match(roleplayMemoryBlock, /untrusted reference memories/u);
+assert.equal(buildCharacterDailyMemoryRoleplayPromptBlock([]), "", "No matched memories must produce no prompt block");
+const roleplayPrompt = [
+  { role: "system" as const, content: "card" },
+  { role: "user" as const, content: "latest user", contextKind: "history" as const },
+];
+injectCharacterDailyMemoryRoleplayPromptBlock(roleplayPrompt, roleplayMemoryBlock);
+assert.equal(roleplayPrompt[1]?.content, roleplayMemoryBlock, "Roleplay memory context must precede chat history");
+assert.equal(roleplayPrompt.filter((message) => message.content === roleplayMemoryBlock).length, 1);
+
 const source = (relativePath: string): string =>
   readFileSync(fileURLToPath(new URL(`../../${relativePath}`, import.meta.url)), "utf8");
 const historyRuntimeSource = source("packages/server/src/routes/generate/conversation-history-runtime.ts");
@@ -96,10 +135,20 @@ assert.doesNotMatch(
   /CharacterDailyMemory|dailyMemoryBlock|searchForCharacter/u,
   "Conversation prompt history must not retrieve or inject Character Daily Memories",
 );
-assert.doesNotMatch(
+assert.match(
   generateRouteSource,
-  /dailyMemoryBlock|dailyMemoryCharacterId/u,
-  "Generation prompt assembly must not inject Character Daily Memories",
+  /chatMode === "roleplay" && promptCharacterIds\.length === 1[\s\S]*buildCharacterDailyMemoryRoleplayQuery/u,
+  "Roleplay generation must retrieve Character Daily Memories for a single prompted character",
+);
+assert.match(
+  generateRouteSource,
+  /caller: "roleplay"[\s\S]*signal: abortController\.signal/u,
+  "Roleplay retrieval must use the shared service and request abort signal",
+);
+assert.match(
+  generateRouteSource,
+  /injectCharacterDailyMemoryRoleplayPromptBlock\(finalMessages, roleplayCharacterDailyMemoryPromptBlock\)/u,
+  "Roleplay retrieval must inject transient prompt context without adding a chat message",
 );
 assert.match(
   toolRuntimeSource,

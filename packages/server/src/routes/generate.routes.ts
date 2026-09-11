@@ -272,6 +272,13 @@ import { and, eq } from "../db/file-query.js";
 import { PROFESSOR_MARI_ID, type GenerationParameterSendMap } from "@marinara-engine/shared";
 import { chunkAndEmbedMessages } from "../services/memory-recall.js";
 import {
+  buildCharacterDailyMemoryRoleplayPromptBlock,
+  buildCharacterDailyMemoryRoleplayQuery,
+  createCharacterDailyMemoryRetrievalService,
+  injectCharacterDailyMemoryRoleplayPromptBlock,
+} from "../services/character-daily-memories/retrieval.service.js";
+import { createCharacterDailyMemoriesStorage } from "../services/storage/character-daily-memories.storage.js";
+import {
   isMemoryRecallVectorizerAvailable,
   resolveMemoryRecallEmbeddingSource,
 } from "../services/memory-recall-embedding.js";
@@ -2331,6 +2338,9 @@ export async function generateRoutes(app: FastifyInstance) {
         }
         return gmVerbTable;
       };
+      // Retrieve Roleplay character memories once per turn. Follow-up passes
+      // rebuild their transient prompt from runningMessagesForFollowUp.
+      let roleplayCharacterDailyMemoryPromptBlock: string | null | undefined;
 
       // eslint-disable-next-line no-constant-condition
       while (true) {
@@ -3743,6 +3753,44 @@ export async function generateRoutes(app: FastifyInstance) {
           character.mesExample = resolveCharacterPromptText(character.mesExample);
           character.firstMes = resolveCharacterPromptText(character.firstMes);
           character.postHistoryInstructions = resolveCharacterPromptText(character.postHistoryInstructions);
+        }
+
+        // Character Daily Memories are host-managed for ordinary Roleplay. The
+        // block is transient prompt context and is deliberately independent of
+        // generic Tool Use (which must retain its existing configuration).
+        if (roleplayCharacterDailyMemoryPromptBlock === undefined) {
+          roleplayCharacterDailyMemoryPromptBlock = null;
+          if (chatMode === "roleplay" && promptCharacterIds.length === 1) {
+            const characterId = promptCharacterIds[0];
+            const query = characterId
+              ? buildCharacterDailyMemoryRoleplayQuery(currentInputMessages(), characterId)
+              : "";
+            if (characterId && query) {
+              try {
+                const dailyMemoryStorage = createCharacterDailyMemoriesStorage(app.db);
+                const settings = await dailyMemoryStorage.getSettings(characterId);
+                if (settings?.enabled === true) {
+                  const retrieval = await createCharacterDailyMemoryRetrievalService({
+                    db: app.db,
+                    storage: dailyMemoryStorage,
+                  }).searchForCharacter({
+                    characterId,
+                    query,
+                    caller: "roleplay",
+                    signal: abortController.signal,
+                  });
+                  roleplayCharacterDailyMemoryPromptBlock = buildCharacterDailyMemoryRoleplayPromptBlock(
+                    retrieval.results,
+                  );
+                }
+              } catch (error) {
+                logger.warn(error, "[generate/roleplay] Character Daily Memory retrieval failed; continuing");
+              }
+            }
+          }
+        }
+        if (roleplayCharacterDailyMemoryPromptBlock) {
+          injectCharacterDailyMemoryRoleplayPromptBlock(finalMessages, roleplayCharacterDailyMemoryPromptBlock);
         }
         const characterMacroProfilesById = buildCharacterMacroProfilesById(charInfo);
         const isAvailableGroupResponder = (characterId: string): boolean =>
