@@ -158,6 +158,7 @@ import {
 import { useQuoteFormatter } from "../../hooks/use-quote-formatter";
 import { LorebookAssignmentSection } from "../lorebooks/LorebookAssignmentSection";
 import { CharacterMemoriesTab } from "./CharacterMemoriesTab";
+import { CharacterSessionMemoriesTab } from "./CharacterSessionMemoriesTab";
 import { CharacterBriefingTab } from "./CharacterBriefingTab";
 import { useTranslation, useTranslation as useUiTranslation } from "react-i18next";
 
@@ -170,7 +171,7 @@ const TABS = [
   { id: "sprites", label: "Sprites", icon: Image },
   { id: "gallery", label: "Gallery", icon: Camera },
   { id: "memories", label: "Memories", icon: Brain },
-  { id: "briefing", label: "editor.tabs.briefing", icon: Brain },
+  { id: "sessionMemories", label: "Session Memories", icon: History },
   { id: "briefing", label: "Briefing", icon: Brain },
   { id: "colors", label: "Colors", icon: Palette },
   { id: "stats", label: "Stats", icon: Swords },
@@ -472,6 +473,16 @@ export function CharacterEditor() {
     },
     [formatQuotes, markDirty, setExtensionValue],
   );
+
+  const reconcileSessionMemories = useCallback((patch: Record<string, unknown>) => {
+    setFormData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        extensions: { ...(prev.extensions ?? {}), ...patch } as CharacterData["extensions"],
+      };
+    });
+  }, []);
 
   const handleGeneratedCharacterSheet = useCallback(
     async (dataUrl: string) => {
@@ -1261,6 +1272,9 @@ export function CharacterEditor() {
             )}
             {activeTab === "memories" && characterId && (
               <CharacterMemoriesTab characterId={characterId} characterName={formData.name} />
+            )}
+            {activeTab === "sessionMemories" && characterId && (
+              <CharacterSessionMemoriesTab characterId={characterId} onUpdated={reconcileSessionMemories} />
             )}
             {activeTab === "briefing" && characterId && <CharacterBriefingTab characterId={characterId} />}
             {activeTab === "colors" && (
