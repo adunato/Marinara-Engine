@@ -28,6 +28,14 @@ const briefingTool: LLMToolDefinition = {
   },
 };
 
+/** NanoGPT requires streamed responses when function tools are present. */
+export function shouldStreamCharacterBriefingToolRound(
+  providerType: string | null | undefined,
+  hasTools: boolean,
+): boolean {
+  return hasTools && providerType?.trim().toLowerCase() === "nanogpt";
+}
+
 function parseCard(data: unknown): Record<string, unknown> {
   if (typeof data !== "string") return (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   try {
@@ -135,7 +143,7 @@ export function createCharacterBriefingService({ db }: CharacterBriefingDependen
     for (let round = 0; round < 4; round += 1) {
       const result = await connection.provider.chatComplete(messages, {
         model: connection.model,
-        stream: false,
+        stream: shouldStreamCharacterBriefingToolRound(connection.providerType, round < 3),
         tools: round < 3 ? [briefingTool] : undefined,
         responseFormat: round < 3 ? undefined : { type: "json_object" },
       });
@@ -170,7 +178,9 @@ export function createCharacterBriefingService({ db }: CharacterBriefingDependen
         const slots = parseCharacterBriefingTemplate(sourceTemplate);
         if (slots.length === 0) return storage.publishLatest(characterId, sourceTemplate, sourceTemplate);
         const entities = await resolveReferences(slots);
-        const connection = await resolveFormationConnection(db, state.generationConnectionId);
+        const connection = await resolveFormationConnection(db, state.generationConnectionId, {
+          streamToolRoundsForProvider: "nanogpt",
+        });
         const replacements: string[] = [];
         for (const slot of slots)
           replacements.push(

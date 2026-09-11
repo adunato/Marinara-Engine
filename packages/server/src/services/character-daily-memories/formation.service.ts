@@ -19,6 +19,7 @@ type FormationConnection = {
   provider: import("../llm/base-provider.js").BaseLLMProvider;
   model: string;
   connectionId: string;
+  providerType: string;
 };
 type SourceMessage = {
   role: "user" | "assistant" | "narrator";
@@ -199,6 +200,7 @@ export async function buildCharacterDailyMemoryTranscript(args: {
 export async function resolveFormationConnection(
   db: DB,
   requestedId?: string | null,
+  options: { streamToolRoundsForProvider?: string } = {},
 ): Promise<FormationConnection | null> {
   const connections = createConnectionsStorage(db);
   const configured = requestedId?.trim() ? await connections.getWithKey(requestedId.trim()) : null;
@@ -213,9 +215,12 @@ export async function resolveFormationConnection(
         fallbackConnection: fallback,
         fallbackBaseUrl: fallback ? resolveBaseUrl(fallback) : "",
         category: "agents",
+        primaryProviderType: primary.provider,
+        streamToolRoundsForProvider: options.streamToolRoundsForProvider,
       }),
       model: LOCAL_SIDECAR_MODEL,
       connectionId: primary.id,
+      providerType: primary.provider,
     };
   const baseUrl = resolveBaseUrl(primary);
   if (!baseUrl || primary.provider === "image_generation" || primary.provider === "video_generation") return null;
@@ -238,9 +243,12 @@ export async function resolveFormationConnection(
       fallbackConnection: fallback,
       fallbackBaseUrl: fallback ? resolveBaseUrl(fallback) : "",
       category: "agents",
+      primaryProviderType: primary.provider,
+      streamToolRoundsForProvider: options.streamToolRoundsForProvider,
     }),
     model: primary.model,
     connectionId: primary.id,
+    providerType: primary.provider,
   };
 }
 

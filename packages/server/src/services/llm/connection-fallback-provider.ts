@@ -44,6 +44,9 @@ type ConnectionFallbackProviderArgs = {
   admissionMode?: ConnectionAdmissionMode;
   primarySupportsAssistantReasoningPrefill?: boolean;
   fallbackSupportsAssistantReasoningPrefill?: boolean;
+  /** Optional provider-specific streaming policy for tool-bearing calls. */
+  primaryProviderType?: string;
+  streamToolRoundsForProvider?: string;
 };
 
 function isEnabled(value: unknown): boolean {
@@ -55,6 +58,21 @@ function isAbortFailure(error: unknown, signal?: AbortSignal): boolean {
   if (!error || typeof error !== "object") return false;
   const candidate = error as { name?: unknown; code?: unknown };
   return candidate.name === "AbortError" || candidate.code === "ABORT_ERR";
+}
+
+function normalizeProviderType(providerType: string | null | undefined): string {
+  return providerType?.trim().toLowerCase() ?? "";
+}
+
+/** Apply an opt-in provider-specific stream policy without changing generic fallback behavior. */
+export function providerScopedToolRoundOptions(
+  options: ChatOptions,
+  providerType: string | null | undefined,
+  streamToolRoundsForProvider: string | null | undefined,
+): ChatOptions {
+  if (!streamToolRoundsForProvider || !options.tools?.length) return options;
+  const shouldStream = normalizeProviderType(providerType) === normalizeProviderType(streamToolRoundsForProvider);
+  return options.stream === shouldStream ? options : { ...options, stream: shouldStream };
 }
 
 export function prepareAssistantReasoningPrefillMessages(messages: ChatMessage[], supported: boolean): ChatMessage[] {
@@ -162,6 +180,8 @@ export class ConnectionFallbackProvider extends BaseLLMProvider {
     private readonly onProviderUsed?: (origin: GenerationProviderOrigin) => void,
     private readonly primarySupportsAssistantReasoningPrefill = true,
     private readonly fallbackSupportsAssistantReasoningPrefill = true,
+    private readonly primaryProviderType?: string,
+    private readonly streamToolRoundsForProvider?: string,
   ) {
     super("", "", primary.maxContextValue ?? undefined, null, primary.maxTokensOverrideValue);
   }
@@ -229,16 +249,20 @@ export class ConnectionFallbackProvider extends BaseLLMProvider {
       this.onProviderUsed?.({ kind: "primary" });
     };
     try {
-      const primaryOptions = options.onToken
-        ? {
-            ...options,
-            onToken: async (chunk: string) => {
-              emittedUsableOutput ||= chunk.trim().length > 0;
-              if (chunk.trim().length > 0) reportPrimary();
-              await options.onToken?.(chunk);
-            },
-          }
-        : options;
+      const primaryOptions = providerScopedToolRoundOptions(
+        options.onToken
+          ? {
+              ...options,
+              onToken: async (chunk: string) => {
+                emittedUsableOutput ||= chunk.trim().length > 0;
+                if (chunk.trim().length > 0) reportPrimary();
+                await options.onToken?.(chunk);
+              },
+            }
+          : options,
+        this.primaryProviderType,
+        this.streamToolRoundsForProvider,
+      );
       const generation = this.primary.chat(
         prepareAssistantReasoningPrefillMessages(messages, this.primarySupportsAssistantReasoningPrefill),
         primaryOptions,
@@ -283,7 +307,11 @@ export class ConnectionFallbackProvider extends BaseLLMProvider {
         model: this.connection.model,
       });
     };
-    const nextOptions = fallbackOptions(options, this.connection);
+    const nextOptions = providerScopedToolRoundOptions(
+      fallbackOptions(options, this.connection),
+      this.connection.provider,
+      this.streamToolRoundsForProvider,
+    );
     if (nextOptions.onToken) {
       const onToken = nextOptions.onToken;
       nextOptions.onToken = async (chunk: string) => {
@@ -326,7 +354,7 @@ export class ConnectionFallbackProvider extends BaseLLMProvider {
     try {
       const result = await this.primary.chatComplete(
         prepareAssistantReasoningPrefillMessages(messages, this.primarySupportsAssistantReasoningPrefill),
-        options,
+        providerScopedToolRoundOptions(options, this.primaryProviderType, this.streamToolRoundsForProvider),
       );
       const hasUsableOutput = Boolean(result.content?.trim()) || result.toolCalls.length > 0;
       if (hasUsableOutput || options.signal?.aborted) {
@@ -341,7 +369,11 @@ export class ConnectionFallbackProvider extends BaseLLMProvider {
     options.signal?.throwIfAborted();
     const result = await this.fallback.chatComplete(
       prepareAssistantReasoningPrefillMessages(messages, this.fallbackSupportsAssistantReasoningPrefill),
-      fallbackOptions(options, this.connection),
+      providerScopedToolRoundOptions(
+        fallbackOptions(options, this.connection),
+        this.connection.provider,
+        this.streamToolRoundsForProvider,
+      ),
     );
     this.onProviderUsed?.({
       kind: "fallback",
@@ -367,6 +399,8 @@ export function withConnectionFallbackProvider({
   admissionMode = { kind: "foreground" },
   primarySupportsAssistantReasoningPrefill = true,
   fallbackSupportsAssistantReasoningPrefill = true,
+  primaryProviderType,
+  streamToolRoundsForProvider,
 }: ConnectionFallbackProviderArgs): BaseLLMProvider {
   const { primaryMode, fallbackMode, settle } = splitConnectionAttemptAcrossFallback(admissionMode);
   if (!isFallbackConnectionUsable(fallbackConnection, primaryConnectionId, fallbackBaseUrl)) {
@@ -410,5 +444,7 @@ export function withConnectionFallbackProvider({
     onProviderUsed,
     primarySupportsAssistantReasoningPrefill,
     fallbackSupportsAssistantReasoningPrefill,
+    primaryProviderType,
+    streamToolRoundsForProvider,
   );
 }
