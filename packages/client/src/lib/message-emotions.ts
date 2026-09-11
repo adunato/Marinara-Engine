@@ -19,15 +19,13 @@ export function resolveMessageGenerationEmotion(
   emotionProfile?: CharacterEmotionProfile | null,
 ): GenerationCharacterEmotionSnapshot | null {
   if (!characterId?.trim()) return null;
+  // The persisted snapshot carries the historical label; live profile labels
+  // may be renamed later and must not rewrite a message's provenance.
+  void emotionProfile;
   const extra = parseExtra(message.extra);
-  const rawFinalMap = extra.characterEmotions;
-  if (rawFinalMap && typeof rawFinalMap === "object" && !Array.isArray(rawFinalMap)) {
-    const rawStateId = (rawFinalMap as Record<string, unknown>)[characterId];
-    const stateId = typeof rawStateId === "string" ? rawStateId.trim() : "";
-    const state = emotionProfile?.states.find((candidate) => candidate.id === stateId);
-    if (state) return { stateId: state.id, label: state.label };
-  }
-
+  // The generation snapshot is the state that shaped this message and is the
+  // only emotion state that belongs in its label. `characterEmotions` is the
+  // post-generation handoff for the following turn.
   const rawMap = extra.generationCharacterEmotions;
   if (!rawMap || typeof rawMap !== "object" || Array.isArray(rawMap)) return null;
   const raw = (rawMap as Record<string, unknown>)[characterId];

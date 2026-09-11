@@ -14,6 +14,7 @@ import {
   normalizeStoryboardAgentSettings,
   STORYBOARD_AGENT_ID,
   resolveMacros,
+  normalizeCharacterEmotionProfile,
   resolveDeferredCharacterMacros,
   hasDeferredCharacterMacros,
   hasDeferredRelocationConditionals,
@@ -62,6 +63,7 @@ import type {
   LorebookEntryTimingState,
   ChatSummaryEntry,
   ChatMode,
+  CharacterEmotionProfile,
   ResolvedSpatialTravel,
   ThinkingTagPair,
 } from "@marinara-engine/shared";
@@ -1448,7 +1450,15 @@ export async function generateRoutes(app: FastifyInstance) {
         input.regenerateMessageId && typeof regenMsg?.createdAt === "string" ? regenMsg.createdAt : null;
       // Resolve affect from the active branch before context truncation. The card
       // schema validates/defaults the raw state later while building macro data.
-      const persistedCharacterEmotions = collectLatestCharacterEmotions(chatMessages);
+      const allCharacterIds: string[] = parseJsonField(chat.characterIds, []);
+      const emotionProfilesByCharacterId = new Map<string, CharacterEmotionProfile>();
+      for (const characterId of allCharacterIds) {
+        const character = await chars.getById(characterId);
+        const characterData = parseJsonField<Record<string, any>>(character?.data, {});
+        const profile = normalizeCharacterEmotionProfile(characterData.extensions?.emotionProfile);
+        if (profile?.enabled === true) emotionProfilesByCharacterId.set(characterId, profile);
+      }
+      const persistedCharacterEmotions = collectLatestCharacterEmotions(chatMessages, emotionProfilesByCharacterId);
       const promptLastGenerationType = resolvePromptLastGenerationType(input);
       const promptIdleDuration = resolvePromptIdleDuration(chatMessages, {
         excludeMessageId: currentTurnUserMessageId,
@@ -1681,7 +1691,6 @@ export async function generateRoutes(app: FastifyInstance) {
         msg.content = msg.content.replace(/\n([ \t]*\n){2,}/g, "\n\n");
       }
 
-      const allCharacterIds: string[] = JSON.parse(chat.characterIds as string);
       let characterIds = resolveActiveCharacterIds(allCharacterIds, chatMeta, {
         mode: chatMode,
         allowEmpty: true,
@@ -8139,6 +8148,12 @@ export async function generateRoutes(app: FastifyInstance) {
         );
         await persistChatMacroVariables();
         let assistantMessageReadySent = false;
+        // Keep the chat generation slot owned until Expression Engine has
+        // either persisted its handoff or produced a failure/abort result.
+        // Otherwise a new turn can assemble its prompt between the response
+        // save and the post-generation emotion write.
+        let roleplayExpressionHandoffPending =
+          chatMode === "roleplay" && resolvedAgents.some((agent) => agent.type === "expression");
         const sendAssistantMessageReady = async (savedMessage?: typeof currentIterationSavedMsg) => {
           if (assistantMessageReadySent || abortController.signal.aborted || input.impersonate) return;
           const messageId = (currentIterationSavedMsg as { id?: unknown } | null)?.id;
@@ -8157,7 +8172,7 @@ export async function generateRoutes(app: FastifyInstance) {
           await sendAssistantMessageReady(currentIterationSavedMsg);
           // Roleplay post-processing is anchored to the saved message/swipe
           // below, so it no longer needs to hold the chat-wide generation slot.
-          if (chatMode === "roleplay" && assistantMessageReadySent) {
+          if (chatMode === "roleplay" && assistantMessageReadySent && !roleplayExpressionHandoffPending) {
             moveToActiveAgentRuns(
               currentIterationSavedMsg!.id,
               lastSavedSwipeIndex ?? currentIterationSavedMsg!.activeSwipeIndex ?? 0,
@@ -8859,7 +8874,13 @@ export async function generateRoutes(app: FastifyInstance) {
             }
 
             // Validate expression agent results — reject hallucinated expressions and unknown characters
-            if (result.success && result.type === "sprite_change" && result.data && typeof result.data === "object") {
+            if (
+              result.success &&
+              result.type === "sprite_change" &&
+              result.data &&
+              typeof result.data === "object" &&
+              !agentSignal.aborted
+            ) {
               const spriteData = result.data as {
                 expressions?: Array<{
                   characterId?: string;
@@ -8969,6 +8990,11 @@ export async function generateRoutes(app: FastifyInstance) {
                   /* non-critical */
                 }
               }
+            }
+
+            if (result.agentType === "expression" && roleplayExpressionHandoffPending) {
+              moveToActiveAgentRuns(messageId, targetSwipeIndex);
+              roleplayExpressionHandoffPending = false;
             }
 
             // Persist CYOA choices onto message/swipe extra so they survive page refresh
