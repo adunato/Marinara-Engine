@@ -68,7 +68,7 @@ These commands help you steer a story, play a character, and add art. Most of th
 | `/emote` | `/emotion`, `/sprite` | Lists or switches a character's sprite expression. |
 | `/roll` | `/r`, `/dice` | Rolls dice and posts the result. |
 | `/random` | `/rand`, `/event` | Asks the AI to add a surprise event to the story. |
-| `/scene` | `/rp` | Run from a Conversation chat. Starts a new Roleplay scene that branches off that conversation. |
+| `/scene` | `/rp` | Run by itself from a Conversation chat. Starts an empty Roleplay scene that branches off that conversation. |
 | `/illustrate` | `/ill` | Generates a gallery image for the current chat. |
 | `/impersonate` | `/imp` | Writes a reply as your persona. |
 | `/impersonate_prompt` | `/imp_prompt` | Sets the instruction that `/impersonate` uses in this chat. |
@@ -78,6 +78,14 @@ To steer the next reply, add your direction after `/guided`:
 ```
 /guided make him confess he is lying
 ```
+
+`/scene` and `/rp` do not take a description or other arguments. Type the command alone to create the scene. For example:
+
+```
+/scene
+```
+
+The new scene opens with no generated setup or initial messages. If you add text after the command, Marinara shows `Usage: /scene` and does not create a scene.
 
 The `/roll` command reads dice notation. This rolls two six-sided dice:
 

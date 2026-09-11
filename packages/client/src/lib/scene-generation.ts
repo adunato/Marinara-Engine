@@ -89,9 +89,38 @@ export async function startSceneWithPromptPreferences(options: StartSceneOptions
   toast.loading("Creating scene...", { id: toastId, icon: "🎬" });
   try {
     const response = await api.post<SceneCreateResponse>("/scene/create", {
+      intent: "planned",
       originChatId: options.chatId,
       initiatorCharId: options.initiatorCharId ?? null,
       plan,
+      connectionId: options.connectionId ?? null,
+    });
+
+    useChatStore.getState().setActiveChatId(response.chatId);
+    if (response.background) {
+      useUIStore.getState().setChatBackground(`/api/backgrounds/file/${encodeURIComponent(response.background)}`);
+    }
+    options.onCreated?.(response);
+    toast.success(`Scene created: ${response.chatName}`, { id: toastId, icon: "🎬" });
+    return response;
+  } catch {
+    toast.error("Failed to create scene chat.", { id: toastId });
+    return null;
+  }
+}
+
+/** Create a linked scene directly, without planning or generated opening content. */
+export async function startEmptyScene(options: {
+  chatId: string;
+  connectionId?: string | null;
+  onCreated?: (response: SceneCreateResponse) => void;
+}): Promise<SceneCreateResponse | null> {
+  const toastId = toast.loading("Creating scene...", { icon: "🎬" });
+  try {
+    const response = await api.post<SceneCreateResponse>("/scene/create", {
+      intent: "empty",
+      originChatId: options.chatId,
+      initiatorCharId: null,
       connectionId: options.connectionId ?? null,
     });
 

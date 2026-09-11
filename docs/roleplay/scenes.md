@@ -6,7 +6,7 @@ This guide explains scenes in Marinara Engine. A scene is a short, self-containe
 
 A scene is a side roleplay that grows out of a Conversation chat. A Conversation chat is the messenger-style, direct-message mode. A scene lets you and a character step out of that chat into a focused roleplay moment. That moment can be a flashback, a date, or a fight. The main thread is not lost.
 
-Each scene is its own roleplay chat. It has its own background, its own characters on stage, and its own opening message. The character or the story writes the setup for you when the scene begins.
+Each scene is its own roleplay chat. It has its own characters on stage and uses the normal roleplay defaults. A scene created with `/scene` starts empty so you can write the opening message yourself.
 
 A scene is temporary by design. While it is open, the original Conversation chat shows a small card that reads **A scene is in progress**. That card has a **Go to Scene** button that jumps you into the active scene.
 
@@ -18,28 +18,18 @@ You start a scene from inside a Conversation chat with the `/scene` command. The
 
 Follow these steps:
 
-1. Open a Conversation chat that already has some messages.
-2. In the message box, type the scene command. You can add a short description of what you want after it.
-
-```
-/scene we sneak into the old library at midnight
-```
-
-3. Press Enter. The **Scene Prompt Setup** window opens.
-4. Under **POV**, pick how the writing is framed: **First Person**, **Second Person**, or **Third Person**.
-5. Under **Tense**, pick **Past**, **Present**, or **Future**.
-6. Optionally, type notes in the **Extra instructions** box to steer the scene.
-7. Click **Plan Scene**.
-
-Marinara plans the scene and opens it as a new roleplay chat. You should see the new scene appear in your chat list and open automatically, with an opening message that sets the situation. If you change your mind at the setup window, click **Cancel** and no scene is created.
-
-You can also start a scene without a description. Type just the command on its own if the conversation already has enough history to build from.
+1. Open a Conversation chat.
+2. In the message box, type the scene command by itself:
 
 ```
 /scene
 ```
 
-If the conversation has no messages yet, Marinara asks you to add a description or chat first before it can plan a scene.
+3. Press Enter. Marinara creates and opens the new roleplay scene immediately.
+
+The scene appears in your chat list and opens automatically with no generated scenario, setup text, or opening messages. Send your first message to begin the scene. The `/rp` alias does the same thing.
+
+`/scene` and `/rp` do not accept descriptions or other arguments. If you add text, Marinara shows `Usage: /scene` and does not create a scene.
 
 A character can also ask to start a scene. When that happens, the same **Scene Prompt Setup** window opens, with a line like "[Character] wants to start a scene." Pick **POV** and **Tense** and click **Plan Scene** the same way, or click **Cancel** to decline.
 

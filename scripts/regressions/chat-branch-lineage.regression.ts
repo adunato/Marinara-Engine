@@ -297,6 +297,7 @@ try {
     method: "POST",
     url: "/api/scene/create",
     payload: {
+      intent: "planned",
       originChatId: conversation.id,
       initiatorCharId: null,
       plan: {
@@ -318,6 +319,39 @@ try {
   const sceneChat = (await app.inject({ method: "GET", url: `/api/chats/${sceneChatId}` })).json();
   assert.equal(sceneChat.mode, "roleplay");
   assert.equal(sceneChat.groupId, null, "A converted scene must not join the conversation branch group");
+
+  const emptySceneOrigin = await create("Direct scene origin", "conversation");
+  const emptySceneResponse = await app.inject({
+    method: "POST",
+    url: "/api/scene/create",
+    payload: {
+      intent: "empty",
+      originChatId: emptySceneOrigin.id,
+      initiatorCharId: null,
+    },
+  });
+  assert.equal(emptySceneResponse.statusCode, 200);
+  const emptySceneChatId = emptySceneResponse.json().chatId;
+  const emptySceneChat = (await app.inject({ method: "GET", url: `/api/chats/${emptySceneChatId}` })).json();
+  assert.equal(emptySceneChat.mode, "roleplay");
+  assert.equal(emptySceneChat.name, "Scene");
+  assert.equal(emptySceneChat.promptPresetId, null, "Empty scenes must retain normal roleplay prompt defaults");
+  for (const key of [
+    "sceneDescription",
+    "sceneScenario",
+    "sceneSystemPrompt",
+    "sceneConversationContext",
+    "sceneRelationshipHistory",
+    "sceneRating",
+  ]) {
+    assert.equal(key in emptySceneChat.metadata, false, `Empty scenes must omit generated metadata: ${key}`);
+  }
+  const emptySceneMessages = (
+    await app.inject({ method: "GET", url: `/api/chats/${emptySceneChatId}/messages` })
+  ).json();
+  assert.equal(emptySceneMessages.length, 0, "Empty scenes must not contain opening messages");
+  const linkedOrigin = (await app.inject({ method: "GET", url: `/api/chats/${emptySceneOrigin.id}` })).json();
+  assert.equal(linkedOrigin.metadata.activeSceneChatId, emptySceneChatId);
 
   const distinctSceneGroupId = "scene-owned-branch-group";
   const distinctScenePatch = await app.inject({

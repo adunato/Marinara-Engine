@@ -63,8 +63,10 @@ export interface ScenePromptPreferences {
   extraInstructions?: string;
 }
 
-/** Request body for POST /scene/create. */
-export interface SceneCreateRequest {
+/** Request body for a planner-backed POST /scene/create. */
+export interface PlannedSceneCreateRequest {
+  /** Explicitly selects the generated-plan creation path. */
+  intent: "planned";
   /** The conversation chat to branch from. */
   originChatId: string;
   /** Which character initiated the scene (null if user-initiated). */
@@ -74,6 +76,21 @@ export interface SceneCreateRequest {
   /** Connection to use for the scene's generations. */
   connectionId?: string | null;
 }
+
+/** Request body for a direct empty-scene POST /scene/create. */
+export interface EmptySceneCreateRequest {
+  /** Explicitly selects direct creation without generated scene content. */
+  intent: "empty";
+  /** The conversation chat to branch from. */
+  originChatId: string;
+  /** Direct scenes are user-initiated and derive participants from the origin. */
+  initiatorCharId: null;
+  /** Connection to use for the scene's generations. */
+  connectionId?: string | null;
+}
+
+/** Request body for POST /scene/create. */
+export type SceneCreateRequest = PlannedSceneCreateRequest | EmptySceneCreateRequest;
 
 /** Response from POST /scene/create. */
 export interface SceneCreateResponse {
