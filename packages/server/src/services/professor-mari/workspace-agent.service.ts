@@ -34,6 +34,7 @@ import {
   type PromptAttachment,
 } from "../generation/prompt-attachments.js";
 import { resolveBaseUrl } from "../generation/connection-base-url.js";
+import { resolveStoredChatOptions } from "../generation/generation-parameters.js";
 import { MARI_GUIDED_SEQUENCES } from "./guided-sequences.js";
 import {
   getFileStorageDir,
@@ -3334,24 +3335,11 @@ ${sections.join("\n\n")}
     const defaultParameters = parseJsonObject(connection.defaultParameters);
     const customParameters = isRecord(defaultParameters?.customParameters) ? defaultParameters.customParameters : {};
     const enabledParameters = normalizeGenerationParameterSendMap(defaultParameters?.enabledParameters);
-    // LOCAL custom providers are included (#5721): a reasoning-capable model
-    // on a local OpenAI-compatible server otherwise does its substantive work
-    // - plans, questions for the user - inside hidden reasoning, and the
-    // visible JSON frame only alludes to it. Scoped to local inference
-    // endpoints deliberately: for generic custom providers the provider layer
-    // sends reasoning_effort:"none" UNGATED (no model catalog to consult), and
-    // a strict remote gateway (OpenAI/Azure/validating proxies) rejects the
-    // unknown parameter with a 400 - so remote custom connections keep the
-    // pre-#5721 behavior of sending nothing. Local servers (llama.cpp, vLLM,
-    // Ollama, LM Studio - the reported Unsloth case) also get
-    // chat_template_kwargs.enable_thinking=false from the provider layer.
-    // Escape hatch for a local endpoint that still chokes: disable the
-    // reasoning-effort parameter on the connection (enabledParameters).
-    const disableHiddenReasoning =
-      enabledParameters?.reasoningEffort !== false &&
-      (isLocalSidecarConnection(connection) ||
-        connection.provider.toLowerCase() !== "custom" ||
-        isLocalInferenceBaseUrl(connection.baseUrl ?? ""));
+    const storedChatOptions = resolveStoredChatOptions(
+      connection.defaultParameters,
+      connection.provider,
+      connection.model,
+    );
     const verbosity = normalizeMariVerbosity(defaultParameters?.verbosity);
     return {
       model: connection.model,
@@ -3365,13 +3353,9 @@ ${sections.join("\n\n")}
       openrouterProvider: connection.openrouterProvider,
       responseFormat: professorMariWorkspaceResponseFormat(connection.provider),
       customParameters: mergeCustomParameters(customParameters, null),
-      enabledParameters: !disableHiddenReasoning
-        ? enabledParameters
-        : { ...(enabledParameters ?? {}), reasoningEffort: true },
-      // Mari's command protocol is JSON. Hidden reasoning can consume the whole
-      // response before local OpenAI-compatible servers emit the JSON frame.
-      reasoningEffort: disableHiddenReasoning ? "none" : undefined,
-      verbosity,
+      enabledParameters: storedChatOptions.enabledParameters ?? enabledParameters,
+      reasoningEffort: storedChatOptions.reasoningEffort,
+      verbosity: storedChatOptions.verbosity ?? verbosity,
       signal,
       onThinking,
     };
