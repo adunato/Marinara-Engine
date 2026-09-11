@@ -7,6 +7,7 @@ import {
   type ChatOptions,
   type LLMUsage,
 } from "./base-provider.js";
+import { isStreamProviderError, type StreamProviderErrorDiagnostic } from "./stream-provider-error.js";
 
 const TRACER_NAME = "marinara-engine.llm";
 const DEFAULT_PROJECT_NAME = "marinara-engine";
@@ -187,10 +188,26 @@ function recordResult(
   }
 }
 
+export function phoenixStreamErrorAttributes(error: unknown): Record<string, string | number> {
+  if (!isStreamProviderError(error)) return {};
+  const diagnostic: StreamProviderErrorDiagnostic = error.diagnostic;
+  const attributes: Record<string, string | number> = {
+    "llm.error.kind": diagnostic.kind,
+  };
+  if (diagnostic.status !== undefined) attributes["llm.error.status"] = diagnostic.status;
+  if (diagnostic.code !== undefined) attributes["llm.error.code"] = diagnostic.code;
+  if (diagnostic.message !== undefined) attributes["llm.error.message"] = diagnostic.message;
+  if (diagnostic.requestId !== undefined) attributes["llm.error.request_id"] = diagnostic.requestId;
+  if (diagnostic.retryAfter !== undefined) attributes["llm.error.retry_after"] = diagnostic.retryAfter;
+  return attributes;
+}
+
 function recordError(span: NonNullable<ReturnType<typeof startLlmSpan>>, error: unknown): void {
   try {
     const message = error instanceof Error ? error.message : String(error);
     span.recordException(error instanceof Error ? error : message);
+    const diagnosticAttributes = phoenixStreamErrorAttributes(error);
+    if (Object.keys(diagnosticAttributes).length > 0) span.setAttributes(diagnosticAttributes);
     span.setStatus({ code: SpanStatusCode.ERROR, message });
   } catch (traceError) {
     logger.warn(traceError, "[llm-tracing] Could not record Phoenix error attributes");

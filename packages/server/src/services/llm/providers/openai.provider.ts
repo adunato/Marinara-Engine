@@ -32,6 +32,7 @@ import {
   glm53CustomGatewayReasoningEffort,
   isGlm53MandatoryReasoningModel,
 } from "./glm-request-compat.js";
+import { extractStreamProviderErrorDiagnostic, StreamProviderError } from "../stream-provider-error.js";
 
 /**
  * Models routed through the Responses API (`/responses`).
@@ -1383,6 +1384,8 @@ export class OpenAIProvider extends BaseLLMProvider {
     let buffer = "";
     let streamUsage: LLMUsage | undefined;
     let finishReason: string | undefined;
+    const responseHeaders = response.headers;
+    let accumulatedContent = "";
     const reasoningMetadata: Record<string, unknown> = {};
 
     try {
@@ -1414,7 +1417,13 @@ export class OpenAIProvider extends BaseLLMProvider {
           if (parsed.usage) {
             streamUsage = OpenAIProvider.extractChatCompletionsUsage(parsed.usage as ChatCompletionsUsagePayload);
           }
+          const streamError = extractStreamProviderErrorDiagnostic(parsed, responseHeaders);
           if (!Array.isArray(parsed.choices)) {
+            if (streamError) {
+              finishReason = "error";
+              if (!accumulatedContent) throw new StreamProviderError(streamError);
+              continue;
+            }
             const providerMessage = OpenAIProvider.extractProviderErrorMessage(parsed);
             if (providerMessage) {
               throw new Error(`OpenAI chat() stream response missing choices: ${sanitizeApiError(providerMessage)}`);
@@ -1445,12 +1454,18 @@ export class OpenAIProvider extends BaseLLMProvider {
           const blocks = OpenAIProvider.extractContentBlocks(content);
           if (blocks) {
             if (!reasoning && blocks.thinking && options.onThinking) options.onThinking(blocks.thinking);
-            if (blocks.text) yield blocks.text;
+            if (blocks.text) {
+              accumulatedContent += blocks.text;
+              yield blocks.text;
+            }
           } else if (typeof content === "string" && content) {
+            accumulatedContent += content;
             yield content;
           } else if (refusal) {
+            accumulatedContent += refusal;
             yield refusal;
           }
+          if (streamError && !accumulatedContent) throw new StreamProviderError(streamError);
         }
         if (done) break;
       }
@@ -1720,8 +1735,16 @@ export class OpenAIProvider extends BaseLLMProvider {
           if (parsed.usage) {
             streamUsage = OpenAIProvider.extractChatCompletionsUsage(parsed.usage as ChatCompletionsUsagePayload);
           }
+          const parsedStreamError = extractStreamProviderErrorDiagnostic(parsed, response.headers);
 
           if (!Array.isArray(parsed.choices)) {
+            if (parsedStreamError) {
+              finishReason = "error";
+              if (!content && toolCallsMap.size === 0 && contentBlockToolCallsMap.size === 0) {
+                throw new StreamProviderError(parsedStreamError);
+              }
+              continue;
+            }
             const providerMessage = OpenAIProvider.extractProviderErrorMessage(parsed);
             if (providerMessage) {
               throw new Error(
@@ -1745,7 +1768,15 @@ export class OpenAIProvider extends BaseLLMProvider {
               finish_reason?: string;
             }>
           )[0];
-          if (!choice) continue;
+          if (!choice) {
+            if (parsedStreamError) {
+              finishReason = "error";
+              if (!content && toolCallsMap.size === 0 && contentBlockToolCallsMap.size === 0) {
+                throw new StreamProviderError(parsedStreamError);
+              }
+            }
+            continue;
+          }
 
           if (choice.finish_reason) {
             finishReason = choice.finish_reason;
@@ -1836,6 +1867,10 @@ export class OpenAIProvider extends BaseLLMProvider {
                 if (argumentDelta) existing.function.arguments += argumentDelta;
               }
             }
+          }
+
+          if (parsedStreamError && !content && toolCallsMap.size === 0 && contentBlockToolCallsMap.size === 0) {
+            throw new StreamProviderError(parsedStreamError);
           }
         }
         if (done) break;
