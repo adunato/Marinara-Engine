@@ -324,6 +324,7 @@ export const FILE_BACKED_TABLES = [
   "custom_stickers",
   "ooc_influences",
   "conversation_notes",
+  "chat_context_sources",
   "memory_chunks",
   "chat_folders",
   "api_connection_folders",

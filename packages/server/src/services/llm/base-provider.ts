@@ -128,6 +128,10 @@ export interface ChatMessage {
   content: string;
   /** Internal context-fitting hint: prompt data is preserved before chat history. */
   contextKind?: "prompt" | "history" | "injection";
+  /** Atomic context blocks are removed as a whole when the prompt cannot fit. */
+  contextBoundary?: "atomic";
+  /** Safe diagnostic label for an atomic context block; never contains transcript text. */
+  contextLabel?: string;
   /** For tool result messages */
   tool_call_id?: string;
   /** For assistant messages with tool calls */
@@ -289,6 +293,7 @@ export interface ContextFitResult {
   estimatedTokensBefore: number;
   estimatedTokensAfter: number;
   trimmed: boolean;
+  degradedContextLabels?: string[];
 }
 
 type ContextFitOptions = Pick<ChatOptions, "maxContext" | "maxTokens" | "tools" | "suppressModelParameters">;
@@ -435,7 +440,14 @@ function findOldestRemovableConversationBlock(
 
 function findOldestRemovableSystemMessage(messages: ChatMessage[]): number {
   for (let index = 1; index < messages.length - 1; index++) {
-    if (messages[index]?.role === "system") return index;
+    if (messages[index]?.role === "system" && messages[index]?.contextBoundary !== "atomic") return index;
+  }
+  return -1;
+}
+
+function findOldestAtomicMessage(messages: ChatMessage[]): number {
+  for (let index = 0; index < messages.length; index++) {
+    if (messages[index]?.contextBoundary === "atomic") return index;
   }
   return -1;
 }
@@ -533,6 +545,7 @@ export function fitMessagesToContext(
 
   const fittedMessages = cloneMessages(messages);
   let estimatedTokensAfter = estimateMessagesTokens(fittedMessages);
+  const degradedContextLabels: string[] = [];
   const hasAnnotatedHistory = hasRemovableHistory;
 
   while (estimatedTokensAfter > inputBudget && fittedMessages.length > 1) {
@@ -572,6 +585,14 @@ export function fitMessagesToContext(
   }
 
   while (estimatedTokensAfter > inputBudget && fittedMessages.length > 1) {
+    const atomicIndex = findOldestAtomicMessage(fittedMessages);
+    if (atomicIndex >= 0) {
+      const [removed] = fittedMessages.splice(atomicIndex, 1);
+      const label = removed?.contextLabel;
+      if (label && !degradedContextLabels.includes(label)) degradedContextLabels.push(label);
+      estimatedTokensAfter = estimateMessagesTokens(fittedMessages);
+      continue;
+    }
     const removableSystemIndex = findOldestRemovableSystemMessage(fittedMessages);
     if (removableSystemIndex < 0) break;
     fittedMessages.splice(removableSystemIndex, 1);
@@ -584,7 +605,8 @@ export function fitMessagesToContext(
 
     const systemIndex = findLargestMessageIndex(
       fittedMessages,
-      (message, index) => message.role === "system" && index < fittedMessages.length,
+      (message, index) =>
+        message.role === "system" && message.contextBoundary !== "atomic" && index < fittedMessages.length,
     );
     if (systemIndex >= 0) {
       const message = fittedMessages[systemIndex]!;
@@ -601,12 +623,16 @@ export function fitMessagesToContext(
 
     const historicalIndex = findLargestMessageIndex(
       fittedMessages,
-      (message, index) => message.contextKind === "history" && index < fittedMessages.length - 1,
+      (message, index) =>
+        message.contextKind === "history" && message.contextBoundary !== "atomic" && index < fittedMessages.length - 1,
     );
     const fallbackHistoricalIndex =
       historicalIndex >= 0
         ? historicalIndex
-        : findLargestMessageIndex(fittedMessages, (_message, index) => index < fittedMessages.length - 1);
+        : findLargestMessageIndex(
+            fittedMessages,
+            (message, index) => message.contextBoundary !== "atomic" && index < fittedMessages.length - 1,
+          );
     if (fallbackHistoricalIndex >= 0) {
       const message = fittedMessages[fallbackHistoricalIndex]!;
       const nonContentTokens = estimateMessageTokens({ ...message, content: "" });
@@ -623,6 +649,7 @@ export function fitMessagesToContext(
     const lastIndex = fittedMessages.length - 1;
     if (lastIndex >= 0) {
       const message = fittedMessages[lastIndex]!;
+      if (message.contextBoundary === "atomic") break;
       const nonContentTokens = estimateMessageTokens({ ...message, content: "" });
       const excessTokens = estimatedTokensAfter - inputBudget;
       const targetTokens = Math.max(8, estimateMessageTokens(message) - excessTokens - nonContentTokens);
@@ -646,6 +673,7 @@ export function fitMessagesToContext(
     estimatedTokensBefore,
     estimatedTokensAfter,
     trimmed: estimatedTokensAfter < estimatedTokensBefore,
+    ...(degradedContextLabels.length > 0 ? { degradedContextLabels } : {}),
   };
 }
 

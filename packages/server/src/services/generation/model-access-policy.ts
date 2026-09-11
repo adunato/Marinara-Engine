@@ -79,10 +79,11 @@ export function fitMessagesForModelAccess(args: {
   policy: ModelAccessPolicy;
   maxTokens?: number;
   tools?: ChatOptions["tools"];
-}): { messages: ChatMessage[]; maxTokensForSend?: number } {
+}): { messages: ChatMessage[]; maxTokensForSend?: number; degradedContextLabels?: string[] } {
   const fit = fitMessagesToModelAccessContext(args);
   return {
     messages: fit.messages,
     maxTokensForSend: fit.maxTokens ?? args.maxTokens,
+    degradedContextLabels: fit.degradedContextLabels,
   };
 }

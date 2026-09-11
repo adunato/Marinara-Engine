@@ -160,6 +160,18 @@ function showAgentWarning(raw: unknown, chatId: string) {
   toast.warning(message, { duration: 20000 });
 }
 
+function showContextWarning(raw: unknown, chatId: string) {
+  const data = raw && typeof raw === "object" ? (raw as { code?: unknown; message?: unknown }) : null;
+  const message =
+    typeof data?.message === "string" ? data.message : "Some chat context could not fit the model window.";
+  const code = typeof data?.code === "string" ? data.code : "context_warning";
+  const warningKey = `${chatId}:${code}`;
+  console.warn("[Context warning]", raw);
+  if (shownAgentWarnings.has(warningKey)) return;
+  shownAgentWarnings.add(warningKey);
+  toast.warning(message, { duration: 20000 });
+}
+
 function applyAgentBackgroundChoice(chosen: string | null | undefined) {
   const url = chatBackgroundMetadataToUrl(chosen);
   if (!url) return;
@@ -1833,6 +1845,11 @@ export function useGenerate() {
               break;
             }
 
+            case "context_warning": {
+              showContextWarning(event.data, params.chatId);
+              break;
+            }
+
             case "agent_injection_review": {
               window.dispatchEvent(
                 new CustomEvent("marinara:agent-injection-review", {
@@ -3440,6 +3457,11 @@ export function useGenerate() {
           switch (event.type) {
             case "agent_warning": {
               showAgentWarning(event.data, chatId);
+              break;
+            }
+
+            case "context_warning": {
+              showContextWarning(event.data, chatId);
               break;
             }
             case "custom_lorebook_backfill_empty": {

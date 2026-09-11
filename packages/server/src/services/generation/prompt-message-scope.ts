@@ -6,6 +6,8 @@ export type GenerationPromptMessage = {
   role: "system" | "user" | "assistant";
   content: string;
   contextKind?: "prompt" | "history" | "injection";
+  contextBoundary?: "atomic";
+  contextLabel?: string;
   characterId?: string | null;
   personaSnapshotName?: string | null;
   hiddenFromAICharacterIds?: string[];

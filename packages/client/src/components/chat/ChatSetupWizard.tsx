@@ -98,6 +98,7 @@ import {
   type AgentAddSpriteSubject,
 } from "./AgentAddSetupFields";
 import { ConversationTimeZoneSelect } from "./ConversationTimeZoneSelect";
+import { ChatContextSourcesPicker } from "./ChatContextSourcesPicker";
 import { useTranslation as useUiTranslation } from "react-i18next";
 
 // ─── Step definitions ─────────────────────────
@@ -133,6 +134,11 @@ const ROLEPLAY_STEPS: WizardStep[] = [
     key: "agents",
     title: "Enable Agents",
     body: "Optional agents can track details, polish prose, retrieve knowledge, or add special systems to this roleplay. You can add or remove them later as well!",
+  },
+  {
+    key: "sourceChats",
+    title: "Source Chats",
+    body: "Optionally select read-only chats whose complete current-day transcript should be available to this roleplay.",
   },
 ];
 
@@ -3085,12 +3091,17 @@ function RoleplaySetupWizard({ chat, onFinish }: ChatSetupWizardProps) {
     );
   }
 
+  function renderSourceChats() {
+    return <ChatContextSourcesPicker chatId={chat.id} />;
+  }
+
   const stepRenderers: Record<string, () => React.ReactNode> = {
     connection: renderConnection,
     preset: renderPreset,
     participants: renderParticipants,
     lorebooks: renderLorebooks,
     agents: renderAgents,
+    sourceChats: renderSourceChats,
   };
 
   const shortcutStep: WizardStep = {
