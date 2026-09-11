@@ -57,7 +57,7 @@ const OFFICIAL_PACKAGE_MODES: Readonly<Record<string, readonly CatalogMode[]>> =
   "inventory-tracker": ["roleplay"],
   "memory-nag": ["roleplay"],
   "long-term-memory": ["conversation", "roleplay", "game"],
-  expression: ["roleplay"],
+  expression: ["conversation", "roleplay"],
   "gacha-forge": ["conversation", "roleplay", "game"],
   "hierarchical-maps": ["roleplay", "game"],
   "persona-stats": ["roleplay"],

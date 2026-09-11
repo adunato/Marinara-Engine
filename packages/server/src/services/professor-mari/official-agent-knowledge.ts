@@ -67,7 +67,7 @@ export const OFFICIAL_AGENT_KNOWLEDGE_ENTRIES: readonly OfficialAgentKnowledgeEn
     id: "expression",
     name: "Expression Engine",
     category: "tracker",
-    modes: "Roleplay",
+    modes: "Conversation and Roleplay",
     summary: "detects character emotions and selects matching visual-novel sprites or expressions",
   },
   {

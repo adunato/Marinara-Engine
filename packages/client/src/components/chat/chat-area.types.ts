@@ -1,4 +1,4 @@
-import type { Message, AvatarCrop } from "@marinara-engine/shared";
+import type { AvatarCrop, CharacterEmotionProfile, Message } from "@marinara-engine/shared";
 
 export type CharacterMap = Map<
   string,
@@ -18,6 +18,8 @@ export type CharacterMap = Map<
     dialogueColor?: string;
     boxColor?: string;
     avatarCrop?: AvatarCrop | null;
+    /** Author-configured emotion states used to resolve final per-message state IDs. */
+    emotionProfile?: CharacterEmotionProfile;
     conversationStatus?: "online" | "idle" | "dnd" | "offline";
     conversationActivity?: string;
     /** Alternative names/nicknames for inline name coloring. */

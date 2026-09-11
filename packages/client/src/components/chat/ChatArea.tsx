@@ -67,6 +67,7 @@ import {
   PROFESSOR_MARI_ID,
   buildGuidedGenerationInstructionMessage,
   normalizeAvatarCrop,
+  normalizeCharacterEmotionProfile,
   normalizeManualTrackerAgentTypes,
   type GeneratedSceneVideo,
   type SpritePlacement,
@@ -375,6 +376,7 @@ function toCharacterMapValue(char: CharacterRow): CharacterMapValue {
       scenario: data.scenario ?? "",
       example: data.mes_example ?? "",
       avatarUrl: char.avatarPath ?? null,
+      emotionProfile: normalizeCharacterEmotionProfile(extensions.emotionProfile),
       nameColor: extensions.nameColor || undefined,
       dialogueColor: extensions.dialogueColor || undefined,
       boxColor: extensions.boxColor || undefined,
@@ -406,6 +408,8 @@ function areCharacterMapValuesEqual(a: CharacterMapValue, b: CharacterMapValue):
     a.scenario === b.scenario &&
     a.example === b.example &&
     a.avatarUrl === b.avatarUrl &&
+    (a.emotionProfile === b.emotionProfile ||
+      JSON.stringify(a.emotionProfile ?? null) === JSON.stringify(b.emotionProfile ?? null)) &&
     a.nameColor === b.nameColor &&
     a.dialogueColor === b.dialogueColor &&
     a.boxColor === b.boxColor &&
@@ -839,6 +843,7 @@ export const ChatArea = memo(function ChatArea() {
           example: snapshot.example ?? "",
           avatarUrl: snapshot.avatarUrl ?? null,
           avatarCrop: normalizeAvatarCrop(snapshot.avatarCrop),
+          emotionProfile: normalizeCharacterEmotionProfile(snapshot.emotionProfile),
           nameColor: snapshot.nameColor,
           dialogueColor: snapshot.dialogueColor,
           boxColor: snapshot.boxColor,
@@ -1664,7 +1669,7 @@ export const ChatArea = memo(function ChatArea() {
   const expressionAvatarsPreferenceEnabled =
     (localSpriteVisualSettings.expressionAvatarsEnabled ?? chatMeta.expressionAvatarsEnabled) === true;
   const expressionAvatarsEnabled =
-    isRoleplay &&
+    (isRoleplay || chatMode === "conversation") &&
     expressionAvatarsPreferenceEnabled &&
     expressionAgentEnabled &&
     (chatCharIds.length > 0 || !!personaInfo?.id);
@@ -3137,6 +3142,7 @@ export const ChatArea = memo(function ChatArea() {
             onSelectAllAboveSelection={handleSelectAllAboveSelection}
             onSelectAllBelowSelection={handleSelectAllBelowSelection}
             lastAssistantMessageId={lastAssistantMessageId}
+            expressionAvatarResolver={expressionAvatarResolver}
           />
         </Suspense>
         <ImagePromptReviewModal
