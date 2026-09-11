@@ -165,6 +165,7 @@ import {
 import { useQuoteFormatter } from "../../hooks/use-quote-formatter";
 import { LorebookAssignmentSection } from "../lorebooks/LorebookAssignmentSection";
 import { CharacterMemoriesTab } from "./CharacterMemoriesTab";
+import { CharacterSessionMemoriesTab } from "./CharacterSessionMemoriesTab";
 import { useTranslation, useTranslation as useUiTranslation } from "react-i18next";
 
 // ── Tabs ──
@@ -176,6 +177,7 @@ const TABS = [
   { id: "sprites", label: "Sprites", icon: Image },
   { id: "gallery", label: "Gallery", icon: Camera },
   { id: "memories", label: "Memories", icon: Brain },
+  { id: "sessionMemories", label: "Session Memories", icon: History },
   { id: "colors", label: "Colors", icon: Palette },
   { id: "stats", label: "Stats", icon: Swords },
   { id: "advanced", label: "Advanced", icon: Settings2 },
@@ -483,6 +485,16 @@ export function CharacterEditor() {
     },
     [formatQuotes, markDirty, setExtensionValue],
   );
+
+  const reconcileSessionMemories = useCallback((patch: Record<string, unknown>) => {
+    setFormData((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        extensions: { ...(prev.extensions ?? {}), ...patch } as CharacterData["extensions"],
+      };
+    });
+  }, []);
 
   const handleGeneratedCharacterSheet = useCallback(
     async (dataUrl: string) => {
@@ -1231,6 +1243,11 @@ export function CharacterEditor() {
             </LazyEditorSection>
             <LazyEditorSection key={`memories:${characterId}`} id="memories">
               {characterId && <CharacterMemoriesTab characterId={characterId} characterName={formData.name} />}
+            </LazyEditorSection>
+            <LazyEditorSection key={`sessionMemories:${characterId}`} id="sessionMemories">
+              {characterId && (
+                <CharacterSessionMemoriesTab characterId={characterId} onUpdated={reconcileSessionMemories} />
+              )}
             </LazyEditorSection>
             <section data-editor-section="colors">
               <ColorsTab formData={formData} updateExtension={updateExtension} avatarUrl={avatarPreview} />
