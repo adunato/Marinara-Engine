@@ -145,7 +145,8 @@ export function createCharacterBriefingService({ db }: CharacterBriefingDependen
           if (call.function.name !== TOOL_NAME)
             throw new Error(`Unsupported Character Briefing tool: ${call.function.name}`);
           const toolResult = await executeToolCallForModel(call, {
-            searchCharacterDailyMemories: (query) => retrieval.searchForCharacter({ characterId, query }),
+            searchCharacterDailyMemories: (query) =>
+              retrieval.searchForCharacter({ characterId, query, caller: "briefing" }),
           });
           messages.push({ role: "tool", content: toolResult, tool_call_id: call.id });
         }

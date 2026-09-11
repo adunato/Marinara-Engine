@@ -4375,6 +4375,7 @@ export async function registerRetryAgentsRoute(
           }
         }
         await resolveAgentGenerationTools({
+          db: app.db,
           requestBody: toolInputs.requestBody,
           chatId,
           chatMetadata: chatMeta,
