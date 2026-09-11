@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, realpath, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
@@ -112,6 +112,70 @@ async function runCleanups(cleanups: Cleanup[]): Promise<void> {
   if (firstError) throw firstError;
 }
 
+/**
+ * Ensure downloaded capability runtimes resolve host dependencies without
+ * disturbing the server's own pnpm-managed node_modules entry.
+ *
+ * Exported so the link boundary can be regression-tested without activating
+ * a package or touching capability state.
+ */
+export async function ensureCapabilityRuntimeModuleResolution(
+  dataDir = DATA_DIR,
+  serverNodeModules = resolve(dirname(fileURLToPath(import.meta.url)), "../../../node_modules"),
+): Promise<void> {
+  const packageRoot = join(dataDir, "capability-packages");
+  const link = join(packageRoot, "node_modules");
+  if (!existsSync(serverNodeModules)) return;
+
+  let entry: Awaited<ReturnType<typeof lstat>> | null = null;
+  try {
+    entry = await lstat(link);
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+    if (code !== "ENOENT") {
+      logger.warn(error, "Could not inspect capability runtime dependency link");
+      return;
+    }
+  }
+
+  if (entry && !entry.isSymbolicLink()) {
+    logger.warn("Capability runtime dependency path exists and is not a link; leaving it untouched");
+    return;
+  }
+
+  if (entry) {
+    let pointsToServerDependencies = false;
+    try {
+      pointsToServerDependencies = (await realpath(link)) === (await realpath(serverNodeModules));
+    } catch {
+      // A dangling or stale link is repaired below. realpath intentionally
+      // follows the link only after lstat has established that it is a link.
+    }
+    if (pointsToServerDependencies) return;
+
+    try {
+      await unlink(link);
+    } catch (error) {
+      logger.warn(error, "Could not remove stale capability runtime dependency link");
+      return;
+    }
+  }
+
+  await mkdir(packageRoot, { recursive: true });
+  try {
+    await symlink(serverNodeModules, link, process.platform === "win32" ? "junction" : "dir");
+  } catch (error) {
+    let pathExists = false;
+    try {
+      await lstat(link);
+      pathExists = true;
+    } catch {
+      /* the path is still absent */
+    }
+    if (!pathExists) logger.warn(error, "Could not link package runtime dependencies");
+  }
+}
+
 class CapabilityModuleRuntime {
   private cleanups = new Map<string, Cleanup>();
 
@@ -128,17 +192,7 @@ class CapabilityModuleRuntime {
   }
 
   private async ensureModuleResolution(): Promise<void> {
-    const packageRoot = join(DATA_DIR, "capability-packages");
-    const link = join(packageRoot, "node_modules");
-    if (existsSync(link)) return;
-    const serverNodeModules = resolve(dirname(fileURLToPath(import.meta.url)), "../../../node_modules");
-    if (!existsSync(serverNodeModules)) return;
-    await mkdir(packageRoot, { recursive: true });
-    try {
-      await symlink(serverNodeModules, link, process.platform === "win32" ? "junction" : "dir");
-    } catch (error) {
-      if (!existsSync(link)) logger.warn(error, "Could not link package runtime dependencies");
-    }
+    await ensureCapabilityRuntimeModuleResolution();
   }
 
   private async createVerifiedRuntimeSnapshot(

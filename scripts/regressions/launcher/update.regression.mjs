@@ -358,10 +358,16 @@ try {
   writeFileSync(join(defaultDataDir, "characters.json"), '{"name":"Preserved"}\n');
   const capabilityPackagesDir = join(defaultDataDir, "capability-packages");
   const capabilityRuntimeDependencies = join(fixtureRoot, "runtime-node-modules");
+  const capabilityRuntimeSnapshotsDir = join(defaultDataDir, "capability-runtime-snapshots", "fixture-runtime");
+  const danglingRuntimeSnapshotDir = join(defaultDataDir, "capability-runtime-snapshots", "fixture-runtime-dangling");
+  const danglingRuntimeDependencies = join(fixtureRoot, "missing-runtime-node-modules");
   mkdirSync(capabilityPackagesDir, { recursive: true });
   mkdirSync(capabilityRuntimeDependencies, { recursive: true });
+  mkdirSync(capabilityRuntimeSnapshotsDir, { recursive: true });
+  mkdirSync(danglingRuntimeSnapshotDir, { recursive: true });
   writeFileSync(join(capabilityPackagesDir, "installed.json"), '{"preserved":true}\n');
   writeFileSync(join(capabilityRuntimeDependencies, "runtime.js"), "export {};\n");
+  writeFileSync(join(capabilityRuntimeSnapshotsDir, "manifest.json"), '{"preserved":true}\n');
   for (const downloadableDir of ["models", "sidecar-runtime"]) {
     const path = join(defaultDataDir, downloadableDir);
     mkdirSync(path, { recursive: true });
@@ -373,6 +379,16 @@ try {
   symlinkSync(
     capabilityRuntimeDependencies,
     join(capabilityPackagesDir, "node_modules"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  symlinkSync(
+    capabilityRuntimeDependencies,
+    join(capabilityRuntimeSnapshotsDir, "node_modules"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  symlinkSync(
+    danglingRuntimeDependencies,
+    join(danglingRuntimeSnapshotDir, "node_modules"),
     process.platform === "win32" ? "junction" : "dir",
   );
 
@@ -393,6 +409,26 @@ try {
     existsSync(join(snapshotCapabilityPackages, "node_modules")),
     false,
     "Launcher snapshots must omit the generated capability runtime junction",
+  );
+  assert.equal(
+    readFileSync(
+      join(snapshot.backupDir, "data", "capability-runtime-snapshots", "fixture-runtime", "manifest.json"),
+      "utf8",
+    ),
+    '{"preserved":true}\n',
+    "Launcher snapshots must preserve runtime snapshot metadata",
+  );
+  assert.equal(
+    existsSync(join(snapshot.backupDir, "data", "capability-runtime-snapshots", "fixture-runtime", "node_modules")),
+    false,
+    "Launcher snapshots must omit valid nested capability runtime links",
+  );
+  assert.equal(
+    existsSync(
+      join(snapshot.backupDir, "data", "capability-runtime-snapshots", "fixture-runtime-dangling", "node_modules"),
+    ),
+    false,
+    "Launcher snapshots must omit dangling nested capability runtime links",
   );
   for (const downloadableDir of ["models", "sidecar-runtime"]) {
     assert.equal(
