@@ -6243,6 +6243,20 @@ export async function generateRoutes(app: FastifyInstance) {
             !promptTargetCharacterId && targetCharId
               ? scopedMessagesForGen.map((message) => ({ ...message }))
               : scopedMessagesForGen;
+          if (chatMode === "roleplay" && !input.impersonate) {
+            const briefingTargetIds = speaksOnlyTargetCharacter
+              ? targetCharId
+                ? [targetCharId]
+                : []
+              : promptTargetCharacterId
+                ? [promptTargetCharacterId]
+                : characterIds;
+            await appendCharacterBriefingContext(
+              app.db,
+              targetScopedMessagesForGen,
+              charInfo.filter((character) => briefingTargetIds.includes(character.id)),
+            );
+          }
           if (!promptTargetCharacterId && targetCharId) {
             applyRegexScriptsToPromptMessages(targetScopedMessagesForGen, await getPromptRegexScripts(), {
               resolveMacros: (value, randomSeed) =>
