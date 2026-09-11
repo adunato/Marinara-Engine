@@ -4,6 +4,11 @@
     "outDir": "./dist",
     "rootDir": "./src",
     "composite": true,
+    "baseUrl": ".",
+    "paths": {
+      "fastify": ["node_modules/fastify"]
+    },
+    "types": ["node", "@fastify/multipart", "@fastify/static"],
     "lib": ["ES2022"],
     "rewriteRelativeImportExtensions": true
   },

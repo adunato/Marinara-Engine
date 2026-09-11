@@ -4,11 +4,14 @@ import { basename, resolve, sep } from "node:path";
 const REVALIDATE_FILES = new Set(["index.html"]);
 const NO_STORE_FILES = new Set(["manifest.json", "sw.js", "registerSW.js"]);
 
-export function createClientStaticOptions(clientDist: string): FastifyStaticOptions {
+export function createClientStaticOptions(
+  clientDist: string,
+): FastifyStaticOptions & { root: string; serve: true } {
   const immutableAssetPrefix = `${resolve(clientDist, "assets")}${sep}`;
 
   return {
     root: clientDist,
+    serve: true,
     prefix: "/",
     wildcard: false,
     decorateReply: false,

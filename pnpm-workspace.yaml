@@ -33,3 +33,12 @@ overrides:
   protobufjs: "7.5.5"
   brace-expansion: "5.0.9"
   "@anthropic-ai/sdk": "0.93.0"
+
+# Transformers.js imports ONNX Runtime's shared package from its bundled Node
+# entrypoint, but does not declare that package as a direct dependency. pnpm's
+# strict virtual store therefore cannot resolve the import unless the missing
+# package edge is supplied explicitly.
+packageExtensions:
+  "@huggingface/transformers@3.8.1":
+    dependencies:
+      onnxruntime-common: "1.21.0"
