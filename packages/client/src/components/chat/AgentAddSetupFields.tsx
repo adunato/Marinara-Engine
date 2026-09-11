@@ -871,7 +871,7 @@ function SpriteRangeSlider({
   );
 }
 
-function ExpressionSetupFields({
+export function ExpressionSetupFields({
   value,
   spriteSubjects,
   disabled,

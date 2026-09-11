@@ -49,7 +49,7 @@ import {
 import { useThrottledStreamBuffer } from "../../hooks/use-throttled-stream-buffer";
 import { useConversationCustomEmojis } from "../../hooks/use-conversation-custom-emojis";
 import { useConversationCustomStickers } from "../../hooks/use-conversation-custom-stickers";
-import type { CharacterMap, MessageSelectionToggle, PersonaInfo } from "./chat-area.types";
+import type { CharacterMap, ExpressionAvatarResolver, MessageSelectionToggle, PersonaInfo } from "./chat-area.types";
 import {
   normalizeTextForMatch,
   parseGroupedSpeakerSegments,
@@ -114,6 +114,7 @@ interface ConversationViewProps {
   };
   onConcludeScene?: (sceneChatId: string) => void;
   onAbandonScene?: (sceneChatId: string) => void;
+  expressionAvatarResolver?: ExpressionAvatarResolver;
 }
 
 /** Return a display label for a day separator */
@@ -318,6 +319,7 @@ export function ConversationView({
   sceneInfo,
   onConcludeScene,
   onAbandonScene,
+  expressionAvatarResolver,
 }: ConversationViewProps) {
   const { t: localizeUi } = useUiTranslation();
   const { t } = useTranslation();
@@ -1411,6 +1413,7 @@ export function ConversationView({
                 bubbleGroupPosition={item.bubbleGroupPosition}
                 originalContent={originalContent}
                 translationDisplayOnly={chatMeta.translationDisplayOnly === true}
+                expressionAvatarResolver={expressionAvatarResolver}
               />
               {regenerationDraftMessage && (
                 <ConversationMessage
@@ -1437,7 +1440,8 @@ export function ConversationView({
                   contentParts={liveStreamContentParts}
                   visiblePartCount={liveStreamContentParts?.length}
                   bubbleGroupPosition="single"
-                  translationDisplayOnly={chatMeta.translationDisplayOnly === true}
+                 translationDisplayOnly={chatMeta.translationDisplayOnly === true}
+                 expressionAvatarResolver={expressionAvatarResolver}
                 />
               )}
             </Fragment>
@@ -1469,7 +1473,8 @@ export function ConversationView({
             contentParts={liveStreamContentParts}
             visiblePartCount={liveStreamContentParts?.length}
             bubbleGroupPosition="single"
-            translationDisplayOnly={chatMeta.translationDisplayOnly === true}
+           translationDisplayOnly={chatMeta.translationDisplayOnly === true}
+           expressionAvatarResolver={expressionAvatarResolver}
           />
         )}
 

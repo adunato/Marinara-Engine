@@ -306,6 +306,7 @@ import {
 } from "./sprite-display-modes";
 import {
   AgentAddSetupFields,
+  ExpressionSetupFields,
   applyAgentAddSetupToAgentSettings,
   buildAgentAddMetadataPatch,
   buildInitialAgentAddSetupState,
@@ -2561,6 +2562,36 @@ export function ChatSettingsDrawer({
     [agentAddSpriteSubjects, spriteCharacterIds],
   );
 
+  const expressionSetupState = useMemo<AgentAddSetupState>(() => {
+    const state = buildInitialAgentAddSetupState({
+      agentId: "expression",
+      settings: mergeBuiltInAgentSettings("expression", agentConfigsByType.get("expression")?.settings),
+      metadata,
+      musicPlayerSource,
+      roleplaySpriteScale,
+    });
+    return {
+      ...state,
+      spritePosition,
+      expressionAvatarsEnabled,
+      expressionSpriteScale,
+      fullBodySpriteScale,
+      expressionSpriteOpacity,
+      fullBodySpriteOpacity,
+    };
+  }, [
+    agentConfigsByType,
+    expressionAvatarsEnabled,
+    expressionSpriteOpacity,
+    expressionSpriteScale,
+    fullBodySpriteOpacity,
+    fullBodySpriteScale,
+    metadata,
+    musicPlayerSource,
+    roleplaySpriteScale,
+    spritePosition,
+  ]);
+
   useEffect(() => {
     setSelectedSpriteLayoutCharacterId(null);
   }, [chat.id]);
@@ -2906,6 +2937,60 @@ export function ChatSettingsDrawer({
       });
     },
     [chat.id, onSpriteVisualSettingsChange, patchSelectedSpriteCharacterVisualSettings, updateMeta],
+  );
+
+  const setExpressionEnabled = useCallback(
+    async (enabled: boolean) => {
+      const current = readLatestActiveAgentIds();
+      await updateMeta.mutateAsync({
+        id: chat.id,
+        ...(enabled ? { enableAgents: true } : {}),
+        activeAgentIds: enabled
+          ? Array.from(new Set([...current, "expression"]))
+          : current.filter((id) => id !== "expression"),
+      });
+    },
+    [chat.id, readLatestActiveAgentIds, updateMeta],
+  );
+
+  const updateExpressionSetup = useCallback(
+    (patch: Partial<AgentAddSetupState>) => {
+      const metadataPatch: Record<string, unknown> = {};
+      if (patch.spriteDisplayModes) metadataPatch.spriteDisplayModes = patch.spriteDisplayModes;
+      if (patch.spriteCharacterIds) metadataPatch.spriteCharacterIds = patch.spriteCharacterIds;
+      if (Object.keys(metadataPatch).length > 0) updateMeta.mutate({ id: chat.id, ...metadataPatch });
+
+      if (typeof patch.expressionAvatarsEnabled === "boolean") {
+        if (onSpriteVisualSettingsChange) {
+          onSpriteVisualSettingsChange({ expressionAvatarsEnabled: patch.expressionAvatarsEnabled });
+        } else {
+          updateMeta.mutate({ id: chat.id, expressionAvatarsEnabled: patch.expressionAvatarsEnabled });
+        }
+      }
+      if (patch.spritePosition) setSpriteSide(patch.spritePosition);
+      if (typeof patch.expressionSpriteScale === "number") {
+        setExpressionSpriteScale(Math.round(patch.expressionSpriteScale * 100));
+      }
+      if (typeof patch.fullBodySpriteScale === "number") {
+        setFullBodySpriteScale(Math.round(patch.fullBodySpriteScale * 100));
+      }
+      if (typeof patch.expressionSpriteOpacity === "number") {
+        setExpressionSpriteOpacity(Math.round(patch.expressionSpriteOpacity * 100));
+      }
+      if (typeof patch.fullBodySpriteOpacity === "number") {
+        setFullBodySpriteOpacity(Math.round(patch.fullBodySpriteOpacity * 100));
+      }
+    },
+    [
+      chat.id,
+      onSpriteVisualSettingsChange,
+      setExpressionSpriteOpacity,
+      setExpressionSpriteScale,
+      setFullBodySpriteOpacity,
+      setFullBodySpriteScale,
+      setSpriteSide,
+      updateMeta,
+    ],
   );
 
   // ── Character drag-and-drop reordering ──
@@ -6616,6 +6701,48 @@ export function ChatSettingsDrawer({
               )}
             >
               <div className="space-y-3">
+                {availableAgents.some((agent) => agent.id === "expression") && (
+                  <AgentSettingsCard
+                    id={getAgentSettingsMenuId(chat.id, "expression")}
+                    icon={renderRoleplayAgentMenuIcon("expression")}
+                    title={expressionAgentMeta.name}
+                    description={expressionAgentMeta.description}
+                    initialOpen={false}
+                  >
+                    <SettingsSwitch
+                      label={expressionAgentMeta.name}
+                      description={expressionAgentMeta.description}
+                      checked={metadata.enableAgents === true && expressionActive}
+                      onChange={(enabled) => {
+                        void setExpressionEnabled(enabled).catch((error) => {
+                          void showAlertDialog({
+                            title: expressionAgentMeta.name,
+                            message:
+                              error instanceof Error
+                                ? error.message
+                                : localizeUi("ui.chat.chatsettingsdrawer.failedToUpdateExpressionEngine"),
+                          });
+                        });
+                      }}
+                      labelPosition="start"
+                      className={cn(
+                        "justify-between rounded-lg px-3 py-2.5 text-left",
+                        metadata.enableAgents === true && expressionActive
+                          ? "bg-[var(--primary)]/10 ring-1 ring-[var(--primary)]/30"
+                          : "bg-[var(--background)]/75 ring-1 ring-[var(--border)] hover:bg-[var(--accent)]",
+                      )}
+                      labelClassName="text-xs font-medium"
+                    />
+                    {expressionActive && (
+                      <ExpressionSetupFields
+                        value={expressionSetupState}
+                        spriteSubjects={agentAddSpriteSubjects}
+                        onChange={updateExpressionSetup}
+                      />
+                    )}
+                  </AgentSettingsCard>
+                )}
+
                 {hasConversationCommands && (
                   <div className="space-y-3">
                     <AgentSettingsCard
