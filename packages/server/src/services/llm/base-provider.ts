@@ -246,6 +246,8 @@ export interface ChatOptions {
   enabledParameters?: GenerationParameterSendMap;
   /** Do not add inferred sampler/model parameters; max output tokens and customParameters still apply. */
   suppressModelParameters?: boolean;
+  /** Safe, non-content attributes attached to the Phoenix LLM span when tracing is enabled. */
+  traceAttributes?: Record<string, string | number | boolean>;
   /**
    * Skip sending tools to the provider API and rely entirely on textual tool-call parsing.
    * Set by the local-sidecar provider when native tool calls are disabled (no --jinja),

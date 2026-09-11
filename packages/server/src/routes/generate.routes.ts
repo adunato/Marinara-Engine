@@ -318,7 +318,10 @@ import {
 import { appendConversationCustomAssetAdvertisements } from "./generate/conversation-custom-assets.js";
 import { injectConnectedConversationPromptBlocks } from "./generate/connected-conversation-injections.js";
 import { resolveConversationConnectedChatContext } from "./generate/conversation-connected-context.js";
-import { compileCurrentDaySources } from "../services/conversation/current-day-context.service.js";
+import {
+  compileCurrentDaySources,
+  shouldInjectExplicitCurrentDaySources,
+} from "../services/conversation/current-day-context.service.js";
 import {
   buildConversationCurrentContextBlock,
   replaceConversationContextBlockForTarget,
@@ -3841,37 +3844,70 @@ export async function generateRoutes(app: FastifyInstance) {
           });
         }
 
-        // CR059: explicit, directional source chats are available to normal
-        // Roleplay/Scene generations. Resolve their current-day transcripts at
-        // generation time; regeneration deliberately replays its existing path.
-        if (chatMode === "roleplay" && !input.regenerateMessageId && !input.impersonate) {
-          const sourceLinks = await chats.listContextSources(input.chatId);
+        // CR059: explicit, directional source chats are available to Roleplay
+        // and Scene generations. Resolve their current-day transcripts at
+        // generation time for every generation kind. Automatic Conversation
+        // awareness remains separately guarded above for replay safety.
+        const generationKind = input.regenerateMessageId ? "regenerate" : input.impersonate ? "impersonate" : "normal";
+        const sourceContextTraceAttributes: Record<string, string | number | boolean> = {
+          "marinara.cr059.source_context.mode": chatMode,
+          "marinara.cr059.source_context.generation_kind": generationKind,
+          "marinara.cr059.source_context.link_count": 0,
+          "marinara.cr059.source_context.eligible_source_count": 0,
+          "marinara.cr059.source_context.result": "skipped",
+          "marinara.cr059.source_context.skip_reason": "no_source_links",
+          "marinara.cr059.source_context.atomic_fit_removed": false,
+        };
+        const explicitSourcesEnabled = shouldInjectExplicitCurrentDaySources({ chatMode, generationKind });
+        const sourceLinks = explicitSourcesEnabled ? await chats.listContextSources(input.chatId) : [];
+        sourceContextTraceAttributes["marinara.cr059.source_context.link_count"] = sourceLinks.length;
+        if (!explicitSourcesEnabled) {
+          sourceContextTraceAttributes["marinara.cr059.source_context.skip_reason"] = "unsupported_target_mode";
+        } else {
+          const seenSourceIds = new Set<string>();
           const sourceChats = (await Promise.all(sourceLinks.map((link) => chats.getById(link.sourceChatId)))).filter(
-            (source): source is NonNullable<typeof source> =>
-              !!source &&
-              source.id !== input.chatId &&
-              (source.mode === "conversation" || source.mode === "roleplay" || source.mode === "game"),
+            (source): source is NonNullable<typeof source> => {
+              if (
+                !source ||
+                source.id === input.chatId ||
+                (source.mode !== "conversation" && source.mode !== "roleplay" && source.mode !== "game") ||
+                seenSourceIds.has(source.id)
+              ) {
+                return false;
+              }
+              seenSourceIds.add(source.id);
+              return true;
+            },
           );
-          const sourceBlock = await compileCurrentDaySources({
-            db: app.db,
-            sources: sourceChats,
-            wrapFormat,
-            explicit: true,
-          });
-          if (sourceBlock) {
-            finalMessages.splice(
-              finalMessages.findIndex((message) => message.role === "user" || message.role === "assistant") >= 0
-                ? finalMessages.findIndex((message) => message.role === "user" || message.role === "assistant")
-                : finalMessages.length,
-              0,
-              {
-                role: "system",
-                content: sourceBlock,
-                contextKind: "injection",
-                contextBoundary: "atomic",
-                contextLabel: "cr059-current-day-sources",
-              },
-            );
+          sourceContextTraceAttributes["marinara.cr059.source_context.eligible_source_count"] = sourceChats.length;
+          if (sourceChats.length > 0) {
+            const sourceBlock = await compileCurrentDaySources({
+              db: app.db,
+              sources: sourceChats,
+              wrapFormat,
+              explicit: true,
+            });
+            if (sourceBlock) {
+              finalMessages.splice(
+                finalMessages.findIndex((message) => message.role === "user" || message.role === "assistant") >= 0
+                  ? finalMessages.findIndex((message) => message.role === "user" || message.role === "assistant")
+                  : finalMessages.length,
+                0,
+                {
+                  role: "system",
+                  content: sourceBlock,
+                  contextKind: "injection",
+                  contextBoundary: "atomic",
+                  contextLabel: "cr059-current-day-sources",
+                },
+              );
+              sourceContextTraceAttributes["marinara.cr059.source_context.result"] = "injected";
+              sourceContextTraceAttributes["marinara.cr059.source_context.skip_reason"] = "";
+            } else {
+              sourceContextTraceAttributes["marinara.cr059.source_context.skip_reason"] = "no_eligible_messages";
+            }
+          } else if (sourceLinks.length > 0) {
+            sourceContextTraceAttributes["marinara.cr059.source_context.skip_reason"] = "no_eligible_sources";
           }
         }
 
@@ -6474,6 +6510,9 @@ export async function generateRoutes(app: FastifyInstance) {
             finalPromptSent = fit.messages;
             effectiveMaxTokensForSend = fit.maxTokensForSend;
             for (const label of fit.degradedContextLabels ?? []) {
+              if (label === "cr059-current-day-sources") {
+                sourceContextTraceAttributes["marinara.cr059.source_context.atomic_fit_removed"] = true;
+              }
               if (emittedContextWarnings.has(label)) continue;
               emittedContextWarnings.add(label);
               sendSseEvent(reply, {
@@ -6648,6 +6687,7 @@ export async function generateRoutes(app: FastifyInstance) {
                     customParameters,
                     enabledParameters,
                     suppressModelParameters,
+                    traceAttributes: sourceContextTraceAttributes,
                     onThinking,
                     onToken: input.streaming ? onToken : undefined,
                     openrouterProvider: conn.openrouterProvider ?? undefined,
@@ -6929,6 +6969,7 @@ export async function generateRoutes(app: FastifyInstance) {
               customParameters,
               enabledParameters,
               suppressModelParameters,
+              traceAttributes: sourceContextTraceAttributes,
               openrouterProvider: conn.openrouterProvider ?? undefined,
               onThinking,
               onResponseParts: (parts) => {

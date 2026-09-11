@@ -133,6 +133,7 @@ function startLlmSpan(providerName: string, messages: ChatMessage[], options: Ch
         tools: toTraceTools(options),
       }),
     );
+    if (options.traceAttributes) span.setAttributes(options.traceAttributes);
     return span;
   } catch (error) {
     logger.warn(error, "[llm-tracing] Could not start Phoenix span; continuing without a trace");
