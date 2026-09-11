@@ -5,6 +5,7 @@ This file is the release-notes source of truth for Marinara Engine. Reuse these 
 ## [Unreleased]
 
 - Consolidated root coding-agent guidance in `AGENTS.md` and updated contributor and reviewer references after removing the duplicate `CLAUDE.md`. Removed the obsolete `MARI_SUGGESTION_CHIPS_TASK.md` implementation brief (#6504).
+- Added opt-in OpenInference tracing for text-generation requests in Arize Phoenix, with a bundled local Docker launcher and fail-open behavior when Phoenix is unavailable.
 
 ## [2.4.6]
 
@@ -263,6 +264,7 @@ This file is the release-notes source of truth for Marinara Engine. Reuse these 
 - Simplified the quick Persona switcher to one rounded character disclosure with folder artwork and viewport-safe scrolling.
 - Moved the character picker toggle to Advanced Message Tools.
 - Roleplay Chat Summary can now generate multiple explicit message ranges sequentially, keeping each result as its own chronological batch entry with per-range progress and retry status.
+- Added opt-in OpenInference tracing for text-generation requests in Arize Phoenix, with a bundled local Docker launcher and fail-open behavior when Phoenix is unavailable.
 
 ### Fixed
 
