@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { CharacterDailyMemory } from "@marinara-engine/shared";
 import {
   buildCharacterDailyMemoryConversationQuery,
+  buildCharacterDailyMemoryPromptBlock,
   buildCharacterDailyMemoryRoleplayPromptBlock,
   buildCharacterDailyMemoryRoleplayQuery,
   injectCharacterDailyMemoryRoleplayPromptBlock,
@@ -118,6 +119,18 @@ const roleplayPrompt = [
 injectCharacterDailyMemoryRoleplayPromptBlock(roleplayPrompt, roleplayMemoryBlock);
 assert.equal(roleplayPrompt[1]?.content, roleplayMemoryBlock, "Roleplay memory context must precede chat history");
 assert.equal(roleplayPrompt.filter((message) => message.content === roleplayMemoryBlock).length, 1);
+const multiCharacterMemoryBlock = buildCharacterDailyMemoryPromptBlock([
+  { id: "same", text: "Shared memory", characterName: "Nora Voss" },
+  { id: "same", text: "Duplicate memory", characterName: "Nora Voss" },
+  { id: "other", text: "Other memory", characterName: "Jace Voss" },
+]);
+assert.match(multiCharacterMemoryBlock, /Character: Nora Voss/u);
+assert.match(multiCharacterMemoryBlock, /Character: Jace Voss/u);
+assert.equal(
+  (multiCharacterMemoryBlock.match(/<memory>/gu) ?? []).length,
+  2,
+  "Automatic context must deduplicate stable memory IDs across character results",
+);
 
 const source = (relativePath: string): string =>
   readFileSync(fileURLToPath(new URL(`../../${relativePath}`, import.meta.url)), "utf8");
@@ -137,7 +150,7 @@ assert.doesNotMatch(
 );
 assert.match(
   generateRouteSource,
-  /chatMode === "roleplay" && promptCharacterIds\.length === 1[\s\S]*buildCharacterDailyMemoryRoleplayQuery/u,
+  /chatMode === "roleplay" && promptCharacterIds\.length === 1[\s\S]*retrieveCharacterDailyMemoryPromptBlock/u,
   "Roleplay generation must retrieve Character Daily Memories for a single prompted character",
 );
 assert.match(
@@ -149,6 +162,16 @@ assert.match(
   generateRouteSource,
   /injectCharacterDailyMemoryRoleplayPromptBlock\(finalMessages, roleplayCharacterDailyMemoryPromptBlock\)/u,
   "Roleplay retrieval must inject transient prompt context without adding a chat message",
+);
+assert.match(
+  generateRouteSource,
+  /characterIds: promptCharacterIds[\s\S]*caller: "conversation"[\s\S]*signal: abortController\.signal/u,
+  "Conversation generation must retrieve Character Daily Memories for its applicable character scope",
+);
+assert.match(
+  generateRouteSource,
+  /characterIds: \[targetCharId\][\s\S]*caller: "conversation"/u,
+  "Individual Conversation responders must retrieve only their own Character Daily Memories",
 );
 assert.match(
   toolRuntimeSource,
