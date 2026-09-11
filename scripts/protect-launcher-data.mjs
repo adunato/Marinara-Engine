@@ -537,6 +537,7 @@ export async function snapshotLauncherData({
   const incompleteDir = resolve(backupRoot, `.incomplete-${backupName}`);
   const backupDir = resolve(backupRoot, backupName);
   const capabilityRuntimeLink = resolve(dataDir, "capability-packages", "node_modules");
+  const capabilityRuntimeSnapshotsRoot = resolve(dataDir, "capability-runtime-snapshots");
   const downloadableDataDirs = ["models", "sidecar-runtime"].map((name) => resolve(dataDir, name));
   // The storage writer lease is per-process runtime state (owner record plus the
   // live.sock liveness socket, #5389). A snapshot taken while the previous server
@@ -554,7 +555,10 @@ export async function snapshotLauncherData({
       errorOnExist: true,
       filter: async (source) => {
         const sourcePath = resolve(source);
-        if (sourcePath === capabilityRuntimeLink || sourcePath === writerLeaseDir) return false;
+        const isCapabilityRuntimeSnapshotLink =
+          sourcePath.startsWith(`${capabilityRuntimeSnapshotsRoot}${sep}`) && sourcePath.endsWith(`${sep}node_modules`);
+        if (sourcePath === capabilityRuntimeLink || sourcePath === writerLeaseDir || isCapabilityRuntimeSnapshotLink)
+          return false;
         if (
           !downloadableDataDirs.every(
             (downloadableDir) => sourcePath !== downloadableDir && !sourcePath.startsWith(`${downloadableDir}${sep}`),
