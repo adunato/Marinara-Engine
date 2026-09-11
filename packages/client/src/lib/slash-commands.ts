@@ -7,7 +7,7 @@ import { useUIStore } from "../stores/ui.store";
 import { useConversationGamesStore } from "../stores/conversation-games.store";
 import { useGalleryStore } from "../stores/gallery.store";
 import { toast } from "sonner";
-import { startEmptyScene } from "./scene-generation";
+import { requestScenePromptPreferences, startEmptyScene } from "./scene-generation";
 import { isMessageHidden } from "./message-visibility";
 export { isMessageHidden } from "./message-visibility";
 import {
@@ -1156,16 +1156,17 @@ const COMMANDS: SlashCommand[] = [
   {
     name: "scene",
     aliases: ["rp"],
-    description: "Start an empty roleplay scene branching from this conversation",
-    usage: "/scene",
+    description: "Start an empty roleplay scene with optional user direction",
+    usage: "/scene [description]",
     local: true,
     async execute(args, ctx) {
-      if (args.trim()) {
-        return { handled: true, feedback: "Usage: /scene" };
-      }
+      const preferences = await requestScenePromptPreferences(null);
+      if (!preferences) return { handled: true };
 
       await startEmptyScene({
         chatId: ctx.chatId,
+        prompt: args.trim(),
+        promptPreferences: preferences,
         connectionId: null,
         onCreated: () => {
           // Invalidate chats so the new scene appears in the sidebar.
