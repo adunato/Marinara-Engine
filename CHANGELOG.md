@@ -517,6 +517,7 @@ This file is the release-notes source of truth for Marinara Engine. Reuse these 
 
 - Avatar generation now preserves the complete user Avatar Prompt, and OpenRouter caching remains enabled for eligible unknown models (#5552, #5574).
 - Permanent Delete now preserves Marinara's stock Universal Preset and its prompt structure while removing editable presets (#5568).
+ - Character Daily Memory Preview, Chat, and Character Briefing now share the same character-scoped retrieval policy and embedding fallback; Conversation prompt assembly no longer injects Daily Memories automatically.
 
 ## [2.4.4]
 

@@ -5345,6 +5345,7 @@ export async function generateRoutes(app: FastifyInstance) {
           baseToolExecutionContext,
           updateChatMetadataForTools,
         } = await resolveGenerationTools({
+          db: app.db,
           requestBody: input as Record<string, unknown>,
           nativeToolsAvailable: supportsNativeToolCalls((gameToolConnection ?? conn).provider),
           lorebookEmbeddingOptions: { embeddingSource: memoryRecallEmbeddingSource, signal: abortController.signal },

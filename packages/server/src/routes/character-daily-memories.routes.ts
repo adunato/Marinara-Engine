@@ -17,6 +17,10 @@ import {
 } from "../services/storage/character-daily-memories.storage.js";
 import { createCharacterDailyMemoryFormationService } from "../services/character-daily-memories/formation.service.js";
 import { createCharacterDailyMemoryEmbeddingService } from "../services/character-daily-memories/embedding.service.js";
+import {
+  createCharacterDailyMemoryRetrievalService,
+  type CharacterDailyMemoryRetrieval,
+} from "../services/character-daily-memories/retrieval.service.js";
 import { getZonedDateParts, normalizePromptTimeZone } from "../services/conversation/timezone.js";
 import {
   enumerateCompletedWindows,
@@ -181,6 +185,7 @@ export async function characterDailyMemoriesRoutes(
   const storage = createCharacterDailyMemoriesStorage(app.db);
   const formation = createCharacterDailyMemoryFormationService({ db: app.db, storage });
   const embedding = await createCharacterDailyMemoryEmbeddingService({ db: app.db, storage });
+  const retrieval = createCharacterDailyMemoryRetrievalService({ db: app.db, storage });
   const appSettings = createAppSettingsStorage(app.db);
   const settingsMutations = new Map<string, Promise<unknown>>();
 
@@ -423,12 +428,22 @@ export async function characterDailyMemoriesRoutes(
         settings,
       });
     }
-    const memories = await storage.listMemories(characterId, { activeOnly: true });
-    const eligible = memories.filter((memory) => memory.embedding && memory.embeddingSpaceId);
+    const query = recentMessages
+      .map((message) => `${message.role}: ${message.content.trim()}`)
+      .filter((line) => line.trim().length > 0)
+      .join("\n");
+    const result: CharacterDailyMemoryRetrieval = await retrieval.searchForCharacter({
+      characterId,
+      query,
+      caller: "preview",
+    });
     return {
       chatId: input.chatId,
-      memories: eligible,
-      diagnostics: { retrievalAvailable: false, candidateCount: eligible.length },
+      memories: result.results,
+      diagnostics: {
+        retrievalAvailable: result.available,
+        ...result.diagnostics,
+      },
     };
   });
 }
