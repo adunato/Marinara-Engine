@@ -272,10 +272,8 @@ import { and, eq } from "../db/file-query.js";
 import { PROFESSOR_MARI_ID, type GenerationParameterSendMap } from "@marinara-engine/shared";
 import { chunkAndEmbedMessages } from "../services/memory-recall.js";
 import {
-  buildCharacterDailyMemoryRoleplayPromptBlock,
-  buildCharacterDailyMemoryRoleplayQuery,
-  createCharacterDailyMemoryRetrievalService,
   injectCharacterDailyMemoryRoleplayPromptBlock,
+  retrieveCharacterDailyMemoryPromptBlock,
 } from "../services/character-daily-memories/retrieval.service.js";
 import { createCharacterDailyMemoriesStorage } from "../services/storage/character-daily-memories.storage.js";
 import {
@@ -1949,6 +1947,7 @@ export async function generateRoutes(app: FastifyInstance) {
         regenerateUserSourceMessage ? [...mappedMessages, regenerateUserSourceMessage] : mappedMessages;
       const currentUserInputContent = (): string | undefined =>
         [...currentInputMessages()].reverse().find((message) => message.role === "user")?.content;
+      const characterDailyMemoryStorage = createCharacterDailyMemoriesStorage(app.db);
 
       const identity =
         resolvedUserIdentity ??
@@ -3755,37 +3754,24 @@ export async function generateRoutes(app: FastifyInstance) {
           character.postHistoryInstructions = resolveCharacterPromptText(character.postHistoryInstructions);
         }
 
-        // Character Daily Memories are host-managed for ordinary Roleplay. The
-        // block is transient prompt context and is deliberately independent of
-        // generic Tool Use (which must retain its existing configuration).
+        // Character Daily Memories are host-managed for ordinary Conversation
+        // and Roleplay. The block is transient prompt context and is deliberately
+        // independent of generic Tool Use (which must retain its configuration).
         if (roleplayCharacterDailyMemoryPromptBlock === undefined) {
           roleplayCharacterDailyMemoryPromptBlock = null;
           if (chatMode === "roleplay" && promptCharacterIds.length === 1) {
             const characterId = promptCharacterIds[0];
-            const query = characterId
-              ? buildCharacterDailyMemoryRoleplayQuery(currentInputMessages(), characterId)
-              : "";
-            if (characterId && query) {
-              try {
-                const dailyMemoryStorage = createCharacterDailyMemoriesStorage(app.db);
-                const settings = await dailyMemoryStorage.getSettings(characterId);
-                if (settings?.enabled === true) {
-                  const retrieval = await createCharacterDailyMemoryRetrievalService({
-                    db: app.db,
-                    storage: dailyMemoryStorage,
-                  }).searchForCharacter({
-                    characterId,
-                    query,
-                    caller: "roleplay",
-                    signal: abortController.signal,
-                  });
-                  roleplayCharacterDailyMemoryPromptBlock = buildCharacterDailyMemoryRoleplayPromptBlock(
-                    retrieval.results,
-                  );
-                }
-              } catch (error) {
-                logger.warn(error, "[generate/roleplay] Character Daily Memory retrieval failed; continuing");
-              }
+            try {
+              roleplayCharacterDailyMemoryPromptBlock = await retrieveCharacterDailyMemoryPromptBlock({
+                db: app.db,
+                storage: characterDailyMemoryStorage,
+                characterIds: characterId ? [characterId] : [],
+                messages: currentInputMessages(),
+                caller: "roleplay",
+                signal: abortController.signal,
+              });
+            } catch (error) {
+              logger.warn(error, "[generate/roleplay] Character Daily Memory retrieval failed; continuing");
             }
           }
         }
@@ -4264,6 +4250,24 @@ export async function generateRoutes(app: FastifyInstance) {
             timeZone: promptTimeZone,
             wrapFormat,
           });
+          try {
+            const dailyMemoryBlock = await retrieveCharacterDailyMemoryPromptBlock({
+              db: app.db,
+              storage: characterDailyMemoryStorage,
+              characterIds: promptCharacterIds,
+              messages: currentInputMessages(),
+              caller: "conversation",
+              characterNames: new Map(charInfo.map((character) => [character.id, character.name])),
+              signal: abortController.signal,
+            });
+            if (dailyMemoryBlock) {
+              convoAwarenessBlock = convoAwarenessBlock
+                ? `${convoAwarenessBlock}\n\n${dailyMemoryBlock}`
+                : dailyMemoryBlock;
+            }
+          } catch (error) {
+            logger.warn(error, "[generate/conversation] Character Daily Memory retrieval failed; continuing");
+          }
         }
 
         // ── Inject cross-chat awareness (after persona info so it appears right before chat history) ──
@@ -6689,6 +6693,24 @@ export async function generateRoutes(app: FastifyInstance) {
               timeZone: promptTimeZone,
               wrapFormat,
             });
+            try {
+              const dailyMemoryBlock = await retrieveCharacterDailyMemoryPromptBlock({
+                db: app.db,
+                storage: characterDailyMemoryStorage,
+                characterIds: [targetCharId],
+                messages: currentInputMessages(),
+                caller: "conversation",
+                characterNames: new Map(charInfo.map((character) => [character.id, character.name])),
+                signal: abortController.signal,
+              });
+              if (dailyMemoryBlock) {
+                responderAwarenessBlock = responderAwarenessBlock
+                  ? `${responderAwarenessBlock}\n\n${dailyMemoryBlock}`
+                  : dailyMemoryBlock;
+              }
+            } catch (error) {
+              logger.warn(error, "[generate/conversation] Character Daily Memory retrieval failed; continuing");
+            }
             if (responderAwarenessBlock) {
               gameAwareMessagesForGen = [...gameAwareMessagesForGen];
               const firstUserIdx = gameAwareMessagesForGen.findIndex(
