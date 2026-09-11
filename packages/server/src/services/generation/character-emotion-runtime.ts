@@ -47,16 +47,49 @@ function profileStateIds(profile: CharacterEmotionProfile): Set<string> {
   return new Set(profile.states.map((state) => state.id));
 }
 
-/** Collect the most recent stored value per character without applying card defaults. */
-export function collectLatestCharacterEmotions(messages: readonly MessageWithExtra[]): Record<string, string> {
+/**
+ * Collect the most recent valid handoff per character without applying card
+ * defaults. A post-generation state wins for its message; if it is absent or
+ * invalid, the generation snapshot is the durable state to carry forward.
+ */
+export function collectLatestCharacterEmotions(
+  messages: readonly MessageWithExtra[],
+  profilesByCharacterId?: ReadonlyMap<string, CharacterEmotionProfile>,
+): Record<string, string> {
   const result: Record<string, string> = {};
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
     if (!message || message.role !== "assistant") continue;
-    const raw = parseExtra(message.extra).characterEmotions;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    for (const [characterId, state] of Object.entries(raw as Record<string, unknown>)) {
-      if (!(characterId in result) && typeof state === "string" && state.trim()) result[characterId] = state.trim();
+    const extra = parseExtra(message.extra);
+    const finalMap =
+      extra.characterEmotions && typeof extra.characterEmotions === "object" && !Array.isArray(extra.characterEmotions)
+        ? (extra.characterEmotions as Record<string, unknown>)
+        : {};
+    const generationMap =
+      extra.generationCharacterEmotions &&
+      typeof extra.generationCharacterEmotions === "object" &&
+      !Array.isArray(extra.generationCharacterEmotions)
+        ? (extra.generationCharacterEmotions as Record<string, unknown>)
+        : {};
+    const characterIds = new Set([...Object.keys(finalMap), ...Object.keys(generationMap)]);
+    for (const characterId of characterIds) {
+      if (characterId in result) continue;
+      const profile = profilesByCharacterId?.get(characterId);
+      const finalState = typeof finalMap[characterId] === "string" ? finalMap[characterId].trim() : "";
+      const finalValid = finalState && (!profile || profileStateIds(profile).has(finalState));
+      if (finalValid) {
+        result[characterId] = finalState;
+        continue;
+      }
+      const generation = generationMap[characterId];
+      const generationState =
+        generation && typeof generation === "object" && !Array.isArray(generation)
+          ? (generation as Record<string, unknown>).stateId
+          : undefined;
+      const generationStateId = typeof generationState === "string" ? generationState.trim() : "";
+      if (generationStateId && (!profile || profileStateIds(profile).has(generationStateId))) {
+        result[characterId] = generationStateId;
+      }
     }
   }
   return result;
@@ -72,13 +105,10 @@ export function resolveCharacterEmotionStateMap(
   for (let index = messages.length - 1; index >= 0 && unresolved.size > 0; index--) {
     const message = messages[index];
     if (!message || message.role !== "assistant") continue;
-    const raw = parseExtra(message.extra).characterEmotions;
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const emotions = raw as Record<string, unknown>;
+    const latest = collectLatestCharacterEmotions([message], profilesByCharacterId);
     for (const characterId of [...unresolved]) {
-      const state = emotions[characterId];
-      const profile = profilesByCharacterId.get(characterId);
-      if (!profile || typeof state !== "string" || !profileStateIds(profile).has(state)) continue;
+      const state = latest[characterId];
+      if (!state) continue;
       result[characterId] = state;
       unresolved.delete(characterId);
     }

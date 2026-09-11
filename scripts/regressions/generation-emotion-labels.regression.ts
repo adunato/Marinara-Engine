@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import {
   buildCharacterEmotionStateMap,
   buildGenerationCharacterEmotionSnapshots,
+  collectLatestCharacterEmotions,
   resolveGenerationEmotionSnapshot,
+  resolveCharacterEmotionStateMap,
   validateCharacterEmotionEntries,
 } from "../../packages/server/src/services/generation/character-emotion-runtime.js";
 import {
@@ -65,8 +67,8 @@ assert.deepEqual(resolveMessageGenerationEmotion(message, "character-a"), {
 assert.equal(resolveMessageGenerationEmotionLabel(message, "character-a"), "Wary / Guarded");
 assert.equal(
   resolveMessageGenerationEmotionLabel(message, "character-a", profile),
-  "Calm / Open",
-  "final Expression Engine state takes precedence when its profile state is configured",
+  "Wary / Guarded",
+  "the message label always comes from the generation-time snapshot",
 );
 assert.equal(message.extra.characterEmotions["character-a"], "calm", "post-generation state remains independent");
 
@@ -111,6 +113,11 @@ assert.match(
   /buildCharacterEmotionStateMap\(spriteData\.expressions\)/u,
   "sprite persistence must write validated final emotion states to message extra",
 );
+assert.match(
+  generateRouteSource,
+  /typeof result\.data === "object" &&\s*!agentSignal\.aborted/u,
+  "an aborted expression run must not persist a late stale state",
+);
 
 assert.equal(resolveMessageGenerationEmotionLabel({ extra: {} }, "character-a"), null);
 assert.equal(resolveMessageGenerationEmotionLabel({ extra: "{}" }, "character-a"), null);
@@ -133,7 +140,7 @@ assert.equal(
     profile,
   ),
   "Wary / Guarded",
-  "unknown final state IDs fall back to the persisted generation snapshot",
+  "message labels ignore unknown post-generation state IDs",
 );
 assert.equal(
   resolveMessageGenerationEmotionLabel(
@@ -141,6 +148,62 @@ assert.equal(
     "character-a",
   ),
   null,
+);
+
+const fallbackHistory = [
+  {
+    role: "assistant",
+    extra: {
+      generationCharacterEmotions: {
+        "character-a": { stateId: "wary", label: "Wary / Guarded" },
+      },
+      characterEmotions: { "character-a": "removed-state" },
+    },
+  },
+];
+assert.deepEqual(
+  collectLatestCharacterEmotions(fallbackHistory, new Map([["character-a", profile]])),
+  { "character-a": "wary" },
+  "invalid post-generation state inherits the latest valid generation state",
+);
+assert.deepEqual(
+  collectLatestCharacterEmotions(
+    [
+      {
+        role: "assistant",
+        extra: {
+          generationCharacterEmotions: {
+            "character-a": { stateId: "wary", label: "Wary / Guarded" },
+            "character-b": { stateId: "calm", label: "Calm / Open" },
+          },
+        },
+      },
+    ],
+    new Map([
+      ["character-a", profile],
+      ["character-b", profile],
+    ]),
+  ),
+  { "character-a": "wary", "character-b": "calm" },
+  "emotion handoffs remain isolated by character ID",
+);
+assert.deepEqual(
+  resolveCharacterEmotionStateMap(fallbackHistory, new Map([["character-a", profile]])),
+  { "character-a": "wary" },
+  "invalid post-generation state must not reset to the profile default",
+);
+assert.deepEqual(
+  resolveCharacterEmotionStateMap(
+    [{ role: "assistant", extra: { characterEmotions: { "character-a": "wary" } } }],
+    new Map([["character-a", profile]]),
+  ),
+  { "character-a": "wary" },
+  "valid post-generation state wins over the previous generation snapshot",
+);
+assert.deepEqual(
+  resolveCharacterEmotionStateMap([], new Map([["character-a", profile]])),
+  { "character-a": "calm" },
+  "the profile default is used only when no valid history exists",
 );
 
 const renamedLiveProfile = {
