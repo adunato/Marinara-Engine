@@ -72,6 +72,23 @@ import {
   sendTestPushNotification,
   writePushNotificationSettings,
 } from "../services/push-notifications.js";
+import { normalizePromptTimeZone } from "../services/conversation/timezone.js";
+
+export type AppSettingsRoutesOptions = {
+  onConversationTimeZoneChanged?: () => void;
+};
+
+function readConversationTimeZone(value: string | null): string | undefined {
+  if (!value) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const candidate = (parsed as { conversationTimeZone?: unknown }).conversationTimeZone;
+    return typeof candidate === "string" ? normalizePromptTimeZone(candidate) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 const ALLOWED_KEYS = new Set([
   "ui",
@@ -116,7 +133,7 @@ function maskTranslatorDefaults(value: string | null): string | null {
 
 const isAllowedSettingsKey = (key: string) => ALLOWED_KEYS.has(key) || isProfessorMariSeenRunSettingsKey(key);
 
-export async function appSettingsRoutes(app: FastifyInstance) {
+export async function appSettingsRoutes(app: FastifyInstance, options: AppSettingsRoutesOptions = {}) {
   await initializeChatWindowDefaults(app.db);
   const storage = createAppSettingsStorage(app.db);
   await migrateOutsideReadsSetting(storage);
@@ -327,7 +344,11 @@ export async function appSettingsRoutes(app: FastifyInstance) {
       await storage.set(req.params.key, input.value);
       return { value: maskTranslatorDefaults(input.value) };
     }
+    const previousValue = req.params.key === "ui" ? await storage.get(req.params.key) : null;
     await storage.set(req.params.key, input.value);
+    if (req.params.key === "ui" && readConversationTimeZone(previousValue) !== readConversationTimeZone(input.value)) {
+      options.onConversationTimeZoneChanged?.();
+    }
     return { value: input.value };
   });
 }

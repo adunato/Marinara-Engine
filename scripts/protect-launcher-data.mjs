@@ -149,6 +149,11 @@ const SHARDED_TABLES = [
   "conversation_call_sounds",
   "characters",
   "character_card_versions",
+  "character_daily_memory_settings",
+  "character_daily_memory_days",
+  "character_daily_memory_runs",
+  "character_daily_memory_run_sources",
+  "character_daily_memories",
   "personas",
   "persona_card_versions",
   "character_groups",
@@ -236,6 +241,7 @@ const SHARDED_TABLES = [
   "mari_workspace_context",
 ];
 const PRIMARY_KEY_COLUMNS = {
+  character_daily_memory_settings: "characterId",
   lorebook_entry_activation_stats: "entryId",
   app_settings: "key",
   prompt_overrides: "key",
