@@ -4,11 +4,17 @@ export type CharacterBriefingState = {
   sourceTemplate: string;
   generationConnectionId: string | null;
   latestBriefing: string | null;
+  injectionEnabled: boolean;
   latestGeneratedAt: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 };
-export type CharacterBriefingPatch = { sourceTemplate?: string; generationConnectionId?: string | null };
+export type CharacterBriefingPatch = {
+  sourceTemplate?: string;
+  generationConnectionId?: string | null;
+  latestBriefing?: string;
+  injectionEnabled?: boolean;
+};
 export type CharacterBriefingEntityType = "character" | "persona" | "lorebook";
 export type CharacterBriefingEntityReference = {
   type: CharacterBriefingEntityType;

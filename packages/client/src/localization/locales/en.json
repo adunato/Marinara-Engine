@@ -59,6 +59,8 @@
   "characterBriefing.generate": "Generate Briefing",
   "characterBriefing.generateFailed": "Character Briefing generation failed",
   "characterBriefing.help": "Use [[instructions]] to replace selected sections. Type $ inside an instruction to reference a Persona, Character, or Lorebook.",
+  "characterBriefing.injectionEnabled": "Inject latest briefing into responses",
+  "characterBriefing.injectionHelp": "When enabled, the latest briefing is added to Conversation and Roleplay context.",
   "characterBriefing.lastGenerated": "Last generated {{date}}",
   "characterBriefing.latest": "Latest Briefing",
   "characterBriefing.lorebook": "lorebook",

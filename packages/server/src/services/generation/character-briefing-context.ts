@@ -14,8 +14,8 @@ export async function appendCharacterBriefingContext(
   for (const target of uniqueTargets) {
     try {
       const state = await storage.get(target.id);
-      if (state.latestBriefing?.trim())
-        blocks.push(`Character Briefing for ${target.name} (ID: ${target.id}):\n${state.latestBriefing.trim()}`);
+      if (state.injectionEnabled && state.latestBriefing?.trim())
+        blocks.push(`Character Briefing for ${target.name} (ID: ${target.id}):\n${state.latestBriefing}`);
     } catch {
       // Briefings are optional context and must not make ordinary generation fail.
     }

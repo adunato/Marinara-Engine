@@ -116,6 +116,8 @@ export function CharacterBriefingTab({ characterId }: { characterId: string }) {
   const generate = useGenerateCharacterBriefing();
   const [source, setSource] = useState("");
   const [connectionId, setConnectionId] = useState("");
+  const [latestBriefing, setLatestBriefing] = useState("");
+  const [injectionEnabled, setInjectionEnabled] = useState(true);
   const [caret, setCaret] = useState(0);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [dismissedQuery, setDismissedQuery] = useState<string | null>(null);
@@ -125,6 +127,8 @@ export function CharacterBriefingTab({ characterId }: { characterId: string }) {
     if (!state) return;
     setSource(state.sourceTemplate);
     setConnectionId(state.generationConnectionId ?? "");
+    setLatestBriefing(state.latestBriefing ?? "");
+    setInjectionEnabled(state.injectionEnabled);
   }, [state]);
 
   const query = activeCharacterBriefingReferenceQueryRange(source, caret);
@@ -179,7 +183,12 @@ export function CharacterBriefingTab({ characterId }: { characterId: string }) {
   const persist = async () => {
     await save.mutateAsync({
       characterId,
-      patch: { sourceTemplate: source, generationConnectionId: connectionId || null },
+      patch: {
+        sourceTemplate: source,
+        generationConnectionId: connectionId || null,
+        latestBriefing,
+        injectionEnabled,
+      },
     });
   };
   const runGeneration = async () => {
@@ -333,6 +342,21 @@ export function CharacterBriefingTab({ characterId }: { characterId: string }) {
           ))}
         </select>
       </label>
+      <label className="flex items-start justify-between gap-3 rounded-lg border border-[var(--border)] p-3 text-sm">
+        <span>
+          <span className="block font-medium">{t("characterBriefing.injectionEnabled")}</span>
+          <span className="mt-1 block text-xs font-normal text-[var(--muted-foreground)]">
+            {t("characterBriefing.injectionHelp")}
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={injectionEnabled}
+          onChange={(event) => setInjectionEnabled(event.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-[var(--primary)]"
+        />
+      </label>
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -355,15 +379,14 @@ export function CharacterBriefingTab({ characterId }: { characterId: string }) {
       </div>
       <section className="space-y-1.5">
         <h3 className="text-sm font-semibold">{t("characterBriefing.latest")}</h3>
-        {state?.latestBriefing ? (
-          <pre className="whitespace-pre-wrap rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm">
-            {state.latestBriefing}
-          </pre>
-        ) : (
-          <p className="rounded-xl border border-dashed border-[var(--border)] p-3 text-sm text-[var(--muted-foreground)]">
-            {t("characterBriefing.empty")}
-          </p>
-        )}
+        <textarea
+          value={latestBriefing}
+          onChange={(event) => setLatestBriefing(event.target.value)}
+          rows={8}
+          placeholder={t("characterBriefing.empty")}
+          aria-label={t("characterBriefing.latest")}
+          className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm"
+        />
         {state?.latestGeneratedAt && (
           <p className="text-xs text-[var(--muted-foreground)]">
             {t("characterBriefing.lastGenerated", { date: new Date(state.latestGeneratedAt).toLocaleString() })}

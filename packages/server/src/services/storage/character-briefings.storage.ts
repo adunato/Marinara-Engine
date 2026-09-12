@@ -6,12 +6,19 @@ import { now } from "../../utils/id-generator.js";
 
 type Row = typeof characterBriefings.$inferSelect;
 
+function injectionEnabled(value: unknown): boolean {
+  // File-native booleans are strings. Only an explicit persisted false disables
+  // legacy records; absent or malformed values remain enabled for compatibility.
+  return value !== "false";
+}
+
 function map(row: Row): CharacterBriefingState {
   return {
     characterId: row.characterId,
     sourceTemplate: row.sourceTemplate ?? "",
     generationConnectionId: row.generationConnectionId ?? null,
     latestBriefing: row.latestBriefing ?? null,
+    injectionEnabled: injectionEnabled(row.injectionEnabled),
     latestGeneratedAt: row.latestGeneratedAt ?? null,
     createdAt: row.createdAt ?? null,
     updatedAt: row.updatedAt ?? null,
@@ -23,6 +30,7 @@ export const emptyCharacterBriefing = (characterId: string): CharacterBriefingSt
   sourceTemplate: "",
   generationConnectionId: null,
   latestBriefing: null,
+  injectionEnabled: true,
   latestGeneratedAt: null,
   createdAt: null,
   updatedAt: null,
@@ -46,7 +54,14 @@ export function createCharacterBriefingsStorage(db: DB) {
             patch.generationConnectionId !== undefined
               ? patch.generationConnectionId
               : (previous?.generationConnectionId ?? null),
-          latestBriefing: previous?.latestBriefing ?? null,
+          latestBriefing:
+            patch.latestBriefing !== undefined ? patch.latestBriefing : (previous?.latestBriefing ?? null),
+          injectionEnabled:
+            patch.injectionEnabled !== undefined
+              ? String(patch.injectionEnabled)
+              : injectionEnabled(previous?.injectionEnabled)
+                ? "true"
+                : "false",
           latestGeneratedAt: previous?.latestGeneratedAt ?? null,
           createdAt: previous?.createdAt ?? timestamp,
           updatedAt: timestamp,

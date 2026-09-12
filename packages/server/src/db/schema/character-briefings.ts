@@ -11,6 +11,9 @@ export const characterBriefings = fileTable("character_briefings", {
   }),
   sourceTemplate: text("source_template").notNull().default(""),
   latestBriefing: text("latest_briefing"),
+  injectionEnabled: text("injection_enabled", { enum: ["true", "false"] })
+    .notNull()
+    .default("true"),
   latestGeneratedAt: text("latest_generated_at"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
