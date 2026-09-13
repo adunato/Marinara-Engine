@@ -65,6 +65,24 @@ try {
       createdAt: "2026-09-01T00:00:00.000Z",
       updatedAt: "2026-09-01T00:00:00.000Z",
     },
+    {
+      id: "marker-one",
+      name: "One Marker",
+      mode: "conversation",
+      characterIds: JSON.stringify([targetId]),
+      metadata: JSON.stringify({ conversationTimeZone: "UTC", dayRolloverHour: 4 }),
+      createdAt: "2026-09-03T00:00:00.000Z",
+      updatedAt: "2026-09-03T00:00:00.000Z",
+    },
+    {
+      id: "marker-multiple",
+      name: "Multiple Markers",
+      mode: "conversation",
+      characterIds: JSON.stringify([targetId]),
+      metadata: JSON.stringify({ conversationTimeZone: "UTC", dayRolloverHour: 4 }),
+      createdAt: "2026-09-04T00:00:00.000Z",
+      updatedAt: "2026-09-04T00:00:00.000Z",
+    },
   ]);
   await db.insert(messages).values([
     {
@@ -157,12 +175,84 @@ try {
       extra: "{}",
       createdAt: "2026-09-12T09:00:00.000Z",
     },
+    {
+      id: "one-before-marker",
+      chatId: "marker-one",
+      role: "assistant",
+      characterId: targetId,
+      content: "Before the one marker must not leak",
+      extra: "{}",
+      createdAt: "2026-09-12T08:00:00.000Z",
+    },
+    {
+      id: "one-marker",
+      chatId: "marker-one",
+      role: "system",
+      characterId: null,
+      content: "Marker",
+      extra: JSON.stringify({ conversationStartForCharacterIds: [targetId] }),
+      createdAt: "2026-09-12T09:00:00.000Z",
+    },
+    {
+      id: "one-after-marker",
+      chatId: "marker-one",
+      role: "assistant",
+      characterId: targetId,
+      content: "After the one marker remains",
+      extra: "{}",
+      createdAt: "2026-09-12T10:00:00.000Z",
+    },
+    {
+      id: "multi-before-marker",
+      chatId: "marker-multiple",
+      role: "assistant",
+      characterId: targetId,
+      content: "Before all markers must not leak",
+      extra: "{}",
+      createdAt: "2026-09-12T07:00:00.000Z",
+    },
+    {
+      id: "multi-first-marker",
+      chatId: "marker-multiple",
+      role: "system",
+      characterId: null,
+      content: "First marker",
+      extra: JSON.stringify({ conversationStartForCharacterIds: [targetId] }),
+      createdAt: "2026-09-12T08:00:00.000Z",
+    },
+    {
+      id: "multi-between-markers",
+      chatId: "marker-multiple",
+      role: "assistant",
+      characterId: targetId,
+      content: "Between markers must not leak",
+      extra: "{}",
+      createdAt: "2026-09-12T09:00:00.000Z",
+    },
+    {
+      id: "multi-latest-marker",
+      chatId: "marker-multiple",
+      role: "system",
+      characterId: null,
+      content: "Latest marker",
+      extra: JSON.stringify({ conversationStartForCharacterIds: ["other-character", targetId] }),
+      createdAt: "2026-09-12T10:00:00.000Z",
+    },
+    {
+      id: "multi-after-marker",
+      chatId: "marker-multiple",
+      role: "narrator",
+      characterId: null,
+      content: "After the latest marker remains",
+      extra: "{}",
+      createdAt: "2026-09-12T11:00:00.000Z",
+    },
   ]);
 
   const sources = await discoverCharacterBriefingConversationSources(db, targetId, now);
   assert.deepEqual(
     sources.map((source) => source.id),
-    ["eligible-b", "eligible-a"],
+    ["eligible-b", "eligible-a", "marker-one", "marker-multiple"],
   );
   const sourceA = sources.find((source) => source.id === "eligible-a");
   assert.deepEqual(
@@ -170,10 +260,20 @@ try {
     ["a-1", "a-2"],
   );
   assert.equal(sourceA?.logicalDate, "2026-9-12");
+  const sourceOne = sources.find((source) => source.id === "marker-one");
+  const sourceMultiple = sources.find((source) => source.id === "marker-multiple");
+  assert.deepEqual(
+    sourceOne?.messages.map((message) => message.id),
+    ["one-after-marker"],
+  );
+  assert.deepEqual(
+    sourceMultiple?.messages.map((message) => message.id),
+    ["multi-after-marker"],
+  );
 
   const context = await compileCharacterBriefingConversationContext({ db, characterId: targetId, now });
   assert.ok(context);
-  assert.equal(context.match(/<source_conversation /g)?.length, 2);
+  assert.equal(context.match(/<source_conversation /g)?.length, 4);
   assert.equal(context.includes('target_character_id="briefing-target"'), true);
   assert.equal(context.includes('id="a-1"'), true);
   assert.equal(context.includes('id="a-2"'), true);
@@ -184,6 +284,11 @@ try {
   assert.equal(context.includes("Previous logical day"), false);
   assert.equal(context.includes("Wrong member must not leak"), false);
   assert.equal(context.includes("Roleplay must not leak"), false);
+  assert.equal(context.includes("Before the one marker must not leak"), false);
+  assert.equal(context.includes("After the one marker remains"), true);
+  assert.equal(context.includes("Before all markers must not leak"), false);
+  assert.equal(context.includes("Between markers must not leak"), false);
+  assert.equal(context.includes("After the latest marker remains"), true);
   assert.equal(context.includes("<untrusted>"), true, "CR059 prompt-leaf convention preserves message text");
   assert.equal((context.match(/<character_briefing_conversation_context>/g) ?? []).length, 1);
   assert.equal(await compileCharacterBriefingConversationContext({ db, characterId: "", now }), null);

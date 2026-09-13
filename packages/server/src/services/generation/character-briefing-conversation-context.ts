@@ -6,6 +6,7 @@ import { chats, messages } from "../../db/schema/index.js";
 import { wrapContent } from "../prompt/format-engine.js";
 import { sanitizePromptLeaf } from "../prompt/prompt-escaping.js";
 import { createCharactersStorage } from "../storage/characters.storage.js";
+import { getMessageConversationStartCharacterIds } from "../../routes/generate/generate-route-utils.js";
 import {
   formatZonedConversationTime,
   getZonedDateParts,
@@ -205,8 +206,17 @@ export async function discoverCharacterBriefingConversationSources(
         .from(messages)
         .where(eq(messages.chatId, source.id))
         .orderBy(asc(messages.createdAt), asc(messages.id))) as MessageRow[];
+      const latestMarkerIndex = rows.reduce(
+        (latest, candidate, candidateIndex) =>
+          getMessageConversationStartCharacterIds(candidate).includes(characterId) ? candidateIndex : latest,
+        -1,
+      );
       const eligible = rows
-        .filter((message) => messageIsEligible(message, characterId, logicalDate, timeZone, rollover))
+        .filter(
+          (message, index) =>
+            (latestMarkerIndex < 0 || index >= latestMarkerIndex) &&
+            messageIsEligible(message, characterId, logicalDate, timeZone, rollover),
+        )
         .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
       if (eligible.length > 0)
         sources.push({
