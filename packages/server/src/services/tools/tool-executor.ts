@@ -20,6 +20,7 @@ import {
   BUILT_IN_TOOLS,
   isJsonRecord,
   SPOTIFY_RECENT_TRACK_HISTORY_LIMIT,
+  type CharacterDailyMemoryDayGroup,
 } from "@marinara-engine/shared";
 
 type ToolExecutionOutcome =
@@ -109,19 +110,9 @@ export type LorebookSearchFn = (
 
 export type CharacterDailyMemorySearchFn = (query: string) => Promise<unknown>;
 
-/** The deliberately small Character Daily Memory result exposed to an LLM tool call. */
-export interface CharacterDailyMemoryToolMemory {
-  id: string;
-  text: string;
-  importance: number;
-  createdAt: string;
-  sourceConversationName: string | null;
-  rankScore: number;
-}
-
 export interface CharacterDailyMemoryToolResult {
   available: boolean;
-  results: CharacterDailyMemoryToolMemory[];
+  days: CharacterDailyMemoryDayGroup[];
   diagnostics?: {
     caller: string;
     scopeKind: string;
@@ -406,35 +397,20 @@ async function searchCharacterDailyMemories(
  * only to the built-in tool response sent back to an LLM.
  */
 export function projectCharacterDailyMemorySearchResult(result: unknown): unknown {
-  if (!isJsonRecord(result) || !Array.isArray(result.results)) return result;
-
-  const results = result.results.flatMap((memory): CharacterDailyMemoryToolMemory[] => {
-    if (!isJsonRecord(memory)) return [];
-    if (
-      typeof memory.id !== "string" ||
-      typeof memory.text !== "string" ||
-      typeof memory.importance !== "number" ||
-      typeof memory.createdAt !== "string" ||
-      typeof memory.rankScore !== "number"
-    ) {
-      return [];
-    }
-    return [
-      {
-        id: memory.id,
-        text: memory.text,
-        importance: memory.importance,
-        createdAt: memory.createdAt,
-        sourceConversationName:
-          typeof memory.sourceConversationName === "string" ? memory.sourceConversationName : null,
-        rankScore: memory.rankScore,
-      },
-    ];
+  if (!isJsonRecord(result) || !Array.isArray(result.days)) return result;
+  const days = result.days.flatMap((day): CharacterDailyMemoryDayGroup[] => {
+    if (!isJsonRecord(day) || typeof day.date !== "string" || !Array.isArray(day.memories)) return [];
+    const memories = day.memories.flatMap((memory) => {
+      if (!isJsonRecord(memory) || typeof memory.text !== "string" || typeof memory.importance !== "number") return [];
+      if (!Number.isInteger(memory.importance) || memory.importance < 1 || memory.importance > 5) return [];
+      return [{ text: memory.text, importance: memory.importance }];
+    });
+    return [{ date: day.date, memories }];
   });
 
   const projected: CharacterDailyMemoryToolResult = {
     available: result.available !== false,
-    results,
+    days,
   };
   if (isJsonRecord(result.diagnostics)) {
     const diagnostics = result.diagnostics;

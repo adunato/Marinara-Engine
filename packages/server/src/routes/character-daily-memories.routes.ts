@@ -439,7 +439,7 @@ export async function characterDailyMemoriesRoutes(
     });
     return {
       chatId: input.chatId,
-      memories: result.results,
+      days: result.days,
       diagnostics: {
         retrievalAvailable: result.available,
         ...result.diagnostics,
