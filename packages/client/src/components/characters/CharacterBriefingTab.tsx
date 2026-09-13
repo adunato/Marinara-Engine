@@ -382,7 +382,7 @@ export function CharacterBriefingTab({ characterId }: { characterId: string }) {
         <textarea
           value={latestBriefing}
           onChange={(event) => setLatestBriefing(event.target.value)}
-          rows={8}
+          rows={16}
           placeholder={t("characterBriefing.empty")}
           aria-label={t("characterBriefing.latest")}
           className="w-full resize-y rounded-xl border border-[var(--border)] bg-[var(--card)] p-3 text-sm"

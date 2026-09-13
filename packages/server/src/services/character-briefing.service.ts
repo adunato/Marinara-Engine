@@ -11,6 +11,7 @@ import { resolveFormationConnection } from "./character-daily-memories/formation
 import { projectPersona } from "./personas/persona-projector.js";
 import { executeToolCallForModel } from "./tools/tool-executor.js";
 import type { ChatMessage, ChatOptions, LLMToolDefinition } from "./llm/base-provider.js";
+import { compileCharacterBriefingConversationContext } from "./generation/character-briefing-conversation-context.js";
 
 type CharacterBriefingDependencies = { db: DB };
 type Entity = { type: "character" | "persona" | "lorebook"; id: string; label: string; data: unknown };
@@ -134,6 +135,7 @@ export function createCharacterBriefingService({ db }: CharacterBriefingDependen
     ownerCard: Record<string, unknown>,
     entities: Map<string, Entity>,
     connection: Awaited<ReturnType<typeof resolveFormationConnection>>,
+    conversationContext: string | null,
   ): Promise<string> {
     if (!connection) throw new Error("No usable Character Briefing generation connection is configured");
     const currentEntities = slot.references
@@ -153,6 +155,7 @@ export function createCharacterBriefingService({ db }: CharacterBriefingDependen
           `Complete Source Template snapshot [read-only]:\n${sourceTemplate}`,
           `Current instruction [read-only]:\n${slot.instruction}`,
           ...currentEntities.map(entityContext),
+          ...(conversationContext ? [conversationContext] : []),
           `Current date/time: ${new Date().toISOString()}`,
           "Use the Daily Memory tool only when relevant. Natural-language names are not entity references.",
         ].join("\n\n"),
@@ -210,10 +213,19 @@ export function createCharacterBriefingService({ db }: CharacterBriefingDependen
         const connection = await resolveFormationConnection(db, state.generationConnectionId, {
           streamToolRoundsForProvider: "nanogpt",
         });
+        const conversationContext = await compileCharacterBriefingConversationContext({ db, characterId });
         const replacements: string[] = [];
         for (const slot of slots)
           replacements.push(
-            await executeSlot(characterId, slot, sourceTemplate, parseCard(character.data), entities, connection),
+            await executeSlot(
+              characterId,
+              slot,
+              sourceTemplate,
+              parseCard(character.data),
+              entities,
+              connection,
+              conversationContext,
+            ),
           );
         return storage.publishLatest(
           characterId,
