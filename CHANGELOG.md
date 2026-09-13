@@ -11,6 +11,7 @@ This file is the release-notes source of truth for Marinara Engine. Reuse these 
 ### Fixed
 
 - Character Daily Memory Preview, Chat, and Character Briefing now share the same character-scoped retrieval policy and embedding fallback; Conversation prompt assembly no longer injects Daily Memories automatically.
+- Character Briefing conversation context now uses a compact, self-describing historical format with only the source day, conversation names, speakers, and complete message text.
 
 ## [2.4.4]
 
