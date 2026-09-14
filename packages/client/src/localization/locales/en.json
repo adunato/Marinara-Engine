@@ -5149,6 +5149,8 @@
   "ui.connections.connectioneditor.andReferenceImagePlaceholdersWillBeReplacedAtGeneration": ", and reference-image placeholders will be replaced at generation time.",
   "ui.connections.connectioneditor.apiKey": "API Key",
   "ui.connections.connectioneditor.apiKeyAndBaseUrlAreNotRequiredFor": "API Key and Base URL are not required for this provider.",
+  "ui.connections.connectioneditor.applyToAllLlmCalls": "Apply to all LLM calls",
+  "ui.connections.connectioneditor.applyToAllLlmCallsDescription": "Append the configured assistant prefills to every compatible LLM request using this connection.",
   "ui.connections.connectioneditor.audioSource": "Audio Source",
   "ui.connections.connectioneditor.availableFrom": "available from",
   "ui.connections.connectioneditor.baseUrl": "Base URL",

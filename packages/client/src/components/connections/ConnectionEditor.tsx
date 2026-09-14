@@ -378,6 +378,7 @@ export function ConnectionEditor() {
   const [localClaudeFastMode, setLocalClaudeFastMode] = useState(false);
   const [localTreatAsLocalEndpoint, setLocalTreatAsLocalEndpoint] = useState(false);
   const [localDefaultParametersEnabled, setLocalDefaultParametersEnabled] = useState(false);
+  const [localApplyToAllLlmCalls, setLocalApplyToAllLlmCalls] = useState(false);
   const [localDefaultParameters, setLocalDefaultParameters] =
     useState<EditableGenerationParameters>(CONNECTION_PARAMETER_DEFAULTS);
   const [localImageCaptioningEnabled, setLocalImageCaptioningEnabled] = useState(false);
@@ -508,6 +509,8 @@ export function ConnectionEditor() {
     setLocalClaudeFastMode(c.claudeFastMode === "true" || c.claudeFastMode === true);
     setLocalTreatAsLocalEndpoint(c.treatAsLocalEndpoint === "true" || c.treatAsLocalEndpoint === true);
     const imageCaptioningDefaults = parseConnectionImageCaptioningDefaults(c.defaultParameters);
+    const storedDefaultParameters = parseDefaultParametersRoot(c.defaultParameters);
+    setLocalApplyToAllLlmCalls(storedDefaultParameters.applyToAllLlmCalls === true);
     setLocalDefaultParametersEnabled(
       !!parseEditableGenerationParameters(c.defaultParameters) || Object.keys(imageCaptioningDefaults).length > 0,
     );
@@ -865,8 +868,11 @@ export function ConnectionEditor() {
                 localDefaultParameters,
                 localImageCaptioningEnabled,
                 localImageCaptioningConnectionId,
+                localApplyToAllLlmCalls,
               )
-            : null,
+            : localApplyToAllLlmCalls
+              ? buildConnectionPrefillParameters(true)
+              : null,
         });
       } else if (isImageProvider) {
         const nextImageDefaults =
@@ -947,6 +953,7 @@ export function ConnectionEditor() {
     localTreatAsLocalEndpoint,
     localDefaultParametersEnabled,
     localDefaultParameters,
+    localApplyToAllLlmCalls,
     localImageCaptioningEnabled,
     localImageCaptioningConnectionId,
     localAudioSource,
@@ -1019,8 +1026,11 @@ export function ConnectionEditor() {
                 localDefaultParameters,
                 localImageCaptioningEnabled,
                 localImageCaptioningConnectionId,
+                localApplyToAllLlmCalls,
               )
-            : null;
+            : localApplyToAllLlmCalls
+              ? buildConnectionPrefillParameters(true)
+              : null;
     const imageService = isImageProvider ? localImageGenerationSource || localImageService || null : null;
     const videoProvider = isVideoProvider ? selectedVideoProvider || null : null;
     const videoService = isVideoProvider
@@ -1094,6 +1104,7 @@ export function ConnectionEditor() {
     localPromptPresetId,
     localDefaultParametersEnabled,
     localDefaultParameters,
+    localApplyToAllLlmCalls,
     localImageCaptioningEnabled,
     localImageCaptioningConnectionId,
     localEnableCaching,
@@ -1535,6 +1546,7 @@ export function ConnectionEditor() {
                     setLocalMaxTokensOverride(null);
                     setLocalDefaultParametersEnabled(false);
                     setLocalDefaultParameters(CONNECTION_PARAMETER_DEFAULTS);
+                    setLocalApplyToAllLlmCalls(false);
                     if (key === "audio") {
                       // The provider tile seeds ElevenLabs base URL/model, so
                       // the audio source must reset to match — otherwise a
@@ -2731,6 +2743,16 @@ export function ConnectionEditor() {
                 checked={localDefaultParametersEnabled}
                 onChange={(checked) => {
                   setLocalDefaultParametersEnabled(checked);
+                  markDirty();
+                }}
+              />
+
+              <SettingsSwitch
+                label={localizeUi("ui.connections.connectioneditor.applyToAllLlmCalls")}
+                description={localizeUi("ui.connections.connectioneditor.applyToAllLlmCallsDescription")}
+                checked={localApplyToAllLlmCalls}
+                onChange={(checked) => {
+                  setLocalApplyToAllLlmCalls(checked);
                   markDirty();
                 }}
               />
@@ -4588,12 +4610,18 @@ function buildLanguageDefaultParameters(
   parameters: EditableGenerationParameters,
   imageCaptioningEnabled: boolean,
   imageCaptioningConnectionId: string,
+  applyToAllLlmCalls = false,
 ): Record<string, unknown> {
   return {
     ...(parameters as unknown as Record<string, unknown>),
     imageCaptioningEnabled,
     imageCaptioningConnectionId: imageCaptioningConnectionId || null,
+    applyToAllLlmCalls,
   };
+}
+
+function buildConnectionPrefillParameters(applyToAllLlmCalls: boolean): Record<string, unknown> {
+  return { applyToAllLlmCalls };
 }
 
 function buildImageDefaultParameters(
