@@ -1,7 +1,11 @@
 import { generationParametersSchema } from "@marinara-engine/shared";
 
+import { logger } from "../../lib/logger.js";
 import type { ChatCompletionResult, ChatMessage, ChatOptions, LLMUsage } from "./base-provider.js";
 import { BaseLLMProvider } from "./base-provider.js";
+
+export const PREFILL_DIAGNOSTIC_MARKER = "[prefill-diagnostic]";
+const PREFILL_DIAGNOSTIC_KEYS = ["applyToAllLlmCalls", "assistantPrefill", "assistantReasoningPrefill"] as const;
 
 const ASSISTANT_REASONING_PREFILL_PROVIDERS = new Set([
   "openai",
@@ -89,6 +93,51 @@ export function parseConnectionPrefillSettings(defaultParameters: unknown): Conn
   };
 }
 
+export type ConnectionPrefillDiagnosticSummary = {
+  defaultParametersPresent: boolean;
+  defaultParameterKeys: string[];
+  applyToAllLlmCalls: boolean;
+  visiblePrefillLength: number;
+  reasoningPrefillLength: number;
+};
+
+/** Return only redacted metadata suitable for temporary prefill diagnostics. */
+export function summarizeConnectionPrefillDiagnostics(defaultParameters: unknown): ConnectionPrefillDiagnosticSummary {
+  const parsed = parseDefaultParametersRoot(defaultParameters);
+  const settings = parseConnectionPrefillSettings(defaultParameters);
+  return {
+    defaultParametersPresent: defaultParameters !== null && defaultParameters !== undefined,
+    defaultParameterKeys: PREFILL_DIAGNOSTIC_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(parsed, key)),
+    applyToAllLlmCalls: settings.applyToAllLlmCalls,
+    visiblePrefillLength: settings.assistantPrefill.length,
+    reasoningPrefillLength: settings.assistantReasoningPrefill.length,
+  };
+}
+
+export function diagnosticSafeValue(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 120 || !/^[\w .:/-]+$/u.test(trimmed)) return undefined;
+  return trimmed;
+}
+
+function diagnosticMessageShape(messages: ChatMessage[]) {
+  const finalMessage = messages.at(-1);
+  const reasoningContent = finalMessage?.providerMetadata?.reasoning_content;
+  return {
+    outputMessageCount: messages.length,
+    finalRole: finalMessage?.role ?? null,
+    finalVisibleContentLength: typeof finalMessage?.content === "string" ? finalMessage.content.length : 0,
+    reasoningMetadataPresent: typeof reasoningContent === "string" && reasoningContent.length > 0,
+    reasoningMetadataLength: typeof reasoningContent === "string" ? reasoningContent.length : 0,
+  };
+}
+
+function logPrefillDiagnostic(event: string, fields: Record<string, unknown>): void {
+  // Temporary CR068 instrumentation: lengths and flags only, never prompt or prefill content.
+  logger.warn({ ...fields }, `${PREFILL_DIAGNOSTIC_MARKER} ${event}`);
+}
+
 function hasMatchingPrefillMessage(
   messages: ChatMessage[],
   assistantPrefill: string,
@@ -109,6 +158,7 @@ class ConnectionDefaultProvider extends BaseLLMProvider {
     private readonly provider: BaseLLMProvider,
     private readonly defaultCustomParameters: Record<string, unknown>,
     private readonly prefillSettings: ConnectionPrefillSettings,
+    private readonly prefillDiagnostic: ConnectionPrefillDiagnosticSummary,
     private readonly providerType: string,
   ) {
     // This facade delegates all I/O; keep connection credentials confined to the wrapped provider.
@@ -158,11 +208,37 @@ class ConnectionDefaultProvider extends BaseLLMProvider {
   }
 
   async *chat(messages: ChatMessage[], options: ChatOptions): AsyncGenerator<string, LLMUsage | void, unknown> {
-    return yield* this.provider.chat(this.withPrefill(messages), this.withDefaults(options));
+    logPrefillDiagnostic("wrapper chat entry", {
+      provider: diagnosticSafeValue(this.providerType),
+      model: diagnosticSafeValue(options.model),
+      inputMessageCount: messages.length,
+      ...this.prefillDiagnostic,
+    });
+    const output = this.withPrefill(messages);
+    logPrefillDiagnostic("wrapper chat handoff", {
+      provider: diagnosticSafeValue(this.providerType),
+      model: diagnosticSafeValue(options.model),
+      appended: output.length !== messages.length,
+      ...diagnosticMessageShape(output),
+    });
+    return yield* this.provider.chat(output, this.withDefaults(options));
   }
 
   override chatComplete(messages: ChatMessage[], options: ChatOptions): Promise<ChatCompletionResult> {
-    return this.provider.chatComplete(this.withPrefill(messages), this.withDefaults(options));
+    logPrefillDiagnostic("wrapper chatComplete entry", {
+      provider: diagnosticSafeValue(this.providerType),
+      model: diagnosticSafeValue(options.model),
+      inputMessageCount: messages.length,
+      ...this.prefillDiagnostic,
+    });
+    const output = this.withPrefill(messages);
+    logPrefillDiagnostic("wrapper chatComplete handoff", {
+      provider: diagnosticSafeValue(this.providerType),
+      model: diagnosticSafeValue(options.model),
+      appended: output.length !== messages.length,
+      ...diagnosticMessageShape(output),
+    });
+    return this.provider.chatComplete(output, this.withDefaults(options));
   }
 
   override embed(texts: string[], model: string, signal?: AbortSignal): Promise<number[][]> {
@@ -190,7 +266,8 @@ export function withConnectionDefaultParameters(
   provider.setCustomRequestHeaders(headers.success ? (headers.data ?? {}) : {});
   const customParameters = parseConnectionCustomParameters(defaultParameters);
   const prefillSettings = parseConnectionPrefillSettings(defaultParameters);
+  const prefillDiagnostic = summarizeConnectionPrefillDiagnostics(defaultParameters);
   return Object.keys(customParameters).length > 0 || prefillSettings.applyToAllLlmCalls
-    ? new ConnectionDefaultProvider(provider, customParameters, prefillSettings, providerType)
+    ? new ConnectionDefaultProvider(provider, customParameters, prefillSettings, prefillDiagnostic, providerType)
     : provider;
 }

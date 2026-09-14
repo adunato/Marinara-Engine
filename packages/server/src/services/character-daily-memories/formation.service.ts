@@ -6,6 +6,11 @@ import { characters, chats, messages, personas } from "../../db/schema/index.js"
 import { now } from "../../utils/id-generator.js";
 import { getLocalSidecarProvider, LOCAL_SIDECAR_MODEL } from "../llm/local-sidecar.js";
 import { createLLMProvider } from "../llm/provider-registry.js";
+import {
+  PREFILL_DIAGNOSTIC_MARKER,
+  diagnosticSafeValue,
+  summarizeConnectionPrefillDiagnostics,
+} from "../llm/connection-default-provider.js";
 import { withConnectionFallbackProvider } from "../llm/connection-fallback-provider.js";
 import { resolveBaseUrl } from "../generation/connection-base-url.js";
 import { createConnectionsStorage } from "../storage/connections.storage.js";
@@ -14,6 +19,7 @@ import {
   type CharacterDailyMemoriesStorage,
 } from "../storage/character-daily-memories.storage.js";
 import { embedCharacterDailyMemoryText } from "./embedding.service.js";
+import { logger } from "../../lib/logger.js";
 
 type FormationConnection = {
   provider: import("../llm/base-provider.js").BaseLLMProvider;
@@ -216,6 +222,18 @@ async function resolveFormationConnection(db: DB, requestedId?: string | null): 
     };
   const baseUrl = resolveBaseUrl(primary);
   if (!baseUrl || primary.provider === "image_generation" || primary.provider === "video_generation") return null;
+  const storedOptions = resolveStoredChatOptions(primary.defaultParameters, primary.provider, primary.model);
+  logger.warn(
+    {
+      connectionId: diagnosticSafeValue(primary.id),
+      connectionName: diagnosticSafeValue(primary.name),
+      provider: diagnosticSafeValue(primary.provider),
+      model: diagnosticSafeValue(primary.model),
+      ...summarizeConnectionPrefillDiagnostics(primary.defaultParameters),
+      inputMessageCount: null,
+    },
+    `${PREFILL_DIAGNOSTIC_MARKER} formation connection selected`,
+  );
   const provider = createLLMProvider(
     primary.provider,
     baseUrl,
@@ -273,6 +291,15 @@ export function createCharacterDailyMemoryFormationService(args: { db: DB; stora
       characterId,
     );
     try {
+      logger.warn(
+        {
+          connectionId: diagnosticSafeValue(formation.connectionId),
+          provider: diagnosticSafeValue(formation.providerType),
+          model: diagnosticSafeValue(formation.model),
+          inputMessageCount: 2,
+        },
+        `${PREFILL_DIAGNOSTIC_MARKER} character-memory formation request`,
+      );
       const result = await formation.provider.chatComplete(
         [
           {
