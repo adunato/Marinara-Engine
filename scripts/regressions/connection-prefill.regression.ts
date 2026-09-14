@@ -6,7 +6,10 @@ import {
   type ChatMessage,
   type ChatOptions,
 } from "../../packages/server/src/services/llm/base-provider.js";
-import { withConnectionDefaultParameters } from "../../packages/server/src/services/llm/connection-default-provider.js";
+import {
+  summarizeConnectionPrefillDiagnostics,
+  withConnectionDefaultParameters,
+} from "../../packages/server/src/services/llm/connection-default-provider.js";
 
 class CaptureProvider extends BaseLLMProvider {
   lastMessages: ChatMessage[] = [];
@@ -33,6 +36,16 @@ const stored = JSON.stringify({
   assistantPrefill: "  visible start  ",
   assistantReasoningPrefill: "  hidden start  ",
 });
+const diagnosticSummary = summarizeConnectionPrefillDiagnostics(stored);
+assert.deepEqual(diagnosticSummary, {
+  defaultParametersPresent: true,
+  defaultParameterKeys: ["applyToAllLlmCalls", "assistantPrefill", "assistantReasoningPrefill"],
+  applyToAllLlmCalls: true,
+  visiblePrefillLength: "  visible start  ".length,
+  reasoningPrefillLength: "  hidden start  ".length,
+});
+assert.equal(JSON.stringify(diagnosticSummary).includes("visible start"), false);
+assert.equal(JSON.stringify(diagnosticSummary).includes("hidden start"), false);
 const provider = new CaptureProvider();
 const wrapped = withConnectionDefaultParameters(provider, stored, "nanogpt");
 const original: ChatMessage[] = [{ role: "user", content: "prompt" }];
