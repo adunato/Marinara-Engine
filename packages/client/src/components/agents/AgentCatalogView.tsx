@@ -73,7 +73,7 @@ const OFFICIAL_PACKAGE_MODES: Readonly<Record<string, readonly CatalogMode[]>> =
   illustrator: ["conversation", "roleplay", "game"],
   storyboard: ["roleplay", "game"],
   html: ["roleplay"],
-  "lorebook-keeper": ["roleplay", "game"],
+  "lorebook-keeper": ["conversation", "roleplay", "game"],
   noodle: ["conversation", "roleplay", "game"],
   slurp: ["conversation", "roleplay", "game"],
   spotify: ["conversation", "roleplay", "game"],

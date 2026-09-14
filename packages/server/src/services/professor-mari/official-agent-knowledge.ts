@@ -145,7 +145,7 @@ export const OFFICIAL_AGENT_KNOWLEDGE_ENTRIES: readonly OfficialAgentKnowledgeEn
     id: "lorebook-keeper",
     name: "Lorebook Keeper",
     category: "misc",
-    modes: "Roleplay and Game",
+    modes: "Conversation, Roleplay, and Game",
     summary: "creates and updates durable lorebook entries from important story facts",
   },
   {

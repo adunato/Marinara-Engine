@@ -11,7 +11,7 @@ type ChatModeAgentPolicy = { kind: "all" } | { kind: "allowlist"; allowedAgentId
 const CHAT_MODE_AGENT_POLICIES: Record<ChatMode, ChatModeAgentPolicy> = {
   // Conversation mode's About Me profile and update_about_me tool are core
   // features, not downloadable agents. User-authored custom agents remain allowed.
-  conversation: { kind: "allowlist", allowedAgentIds: ["haptic", "expression"] },
+  conversation: { kind: "allowlist", allowedAgentIds: ["haptic", "expression", "lorebook-keeper"] },
   roleplay: { kind: "all" },
   // Music DJ is opt-in through the game music toggle, not enabled by default.
   game: { kind: "allowlist", allowedAgentIds: ["spotify", "haptic"] },
@@ -23,10 +23,16 @@ export function isAgentManifestAvailableInChatMode(
 ): boolean {
   if (isRetiredBuiltInAgentId(agent.id)) return false;
   const policyMode = mode ?? "roleplay";
-  // Expression Engine is supported by Conversation as well as Roleplay. Keep
-  // older installed manifests (which declared Roleplay only) usable while
-  // their package metadata catches up.
-  if (agent.id !== "expression" && agent.modeAllowlist?.length && !agent.modeAllowlist.includes(policyMode))
+  // Expression Engine and Lorebook Keeper are supported by Conversation as
+  // well as Roleplay. Keep older installed manifests (which declared
+  // Roleplay-only or Roleplay/Game-only allowlists) usable while their package
+  // metadata catches up.
+  if (
+    agent.id !== "expression" &&
+    agent.id !== "lorebook-keeper" &&
+    agent.modeAllowlist?.length &&
+    !agent.modeAllowlist.includes(policyMode)
+  )
     return false;
   if (agent.execution === "feature" || agent.execution === "host") return true;
   const policy = CHAT_MODE_AGENT_POLICIES[policyMode] ?? CHAT_MODE_AGENT_POLICIES.roleplay;
