@@ -63,6 +63,7 @@ import {
 } from "../../lib/connection-transfer";
 import { DraftNumberInput } from "../ui/DraftNumberInput";
 import { HelpTooltip } from "../ui/HelpTooltip";
+import { MacroTextarea } from "../ui/MacroTextarea";
 import { SettingsCheckbox, SettingsSwitch } from "../panels/settings/SettingControls";
 import {
   CONNECTION_PARAMETER_DEFAULTS,
@@ -512,7 +513,8 @@ export function ConnectionEditor() {
     const storedDefaultParameters = parseDefaultParametersRoot(c.defaultParameters);
     setLocalApplyToAllLlmCalls(storedDefaultParameters.applyToAllLlmCalls === true);
     setLocalDefaultParametersEnabled(
-      !!parseEditableGenerationParameters(c.defaultParameters) || Object.keys(imageCaptioningDefaults).length > 0,
+      !!parseEditableGenerationParametersWithoutConnectionPrefill(c.defaultParameters) ||
+        Object.keys(imageCaptioningDefaults).length > 0,
     );
     setLocalDefaultParameters(getEditableGenerationParameters(CONNECTION_PARAMETER_DEFAULTS, c.defaultParameters));
     setLocalImageCaptioningEnabled(imageCaptioningDefaults.imageCaptioningEnabled === true);
@@ -870,8 +872,8 @@ export function ConnectionEditor() {
                 localImageCaptioningConnectionId,
                 localApplyToAllLlmCalls,
               )
-            : localApplyToAllLlmCalls
-              ? buildConnectionPrefillParameters(true)
+            : localApplyToAllLlmCalls || hasConnectionPrefill(localDefaultParameters)
+              ? buildConnectionPrefillParameters(localApplyToAllLlmCalls, localDefaultParameters)
               : null,
         });
       } else if (isImageProvider) {
@@ -1028,8 +1030,8 @@ export function ConnectionEditor() {
                 localImageCaptioningConnectionId,
                 localApplyToAllLlmCalls,
               )
-            : localApplyToAllLlmCalls
-              ? buildConnectionPrefillParameters(true)
+            : localApplyToAllLlmCalls || hasConnectionPrefill(localDefaultParameters)
+              ? buildConnectionPrefillParameters(localApplyToAllLlmCalls, localDefaultParameters)
               : null;
     const imageService = isImageProvider ? localImageGenerationSource || localImageService || null : null;
     const videoProvider = isVideoProvider ? selectedVideoProvider || null : null;
@@ -2756,6 +2758,61 @@ export function ConnectionEditor() {
                   markDirty();
                 }}
               />
+
+              {(localApplyToAllLlmCalls || hasConnectionPrefill(localDefaultParameters)) &&
+                !localDefaultParametersEnabled && (
+                  <div className="space-y-3 rounded-xl bg-[var(--secondary)]/40 p-3 ring-1 ring-[var(--border)]">
+                    <div>
+                      <span className="inline-flex items-center gap-1 text-[0.625rem] font-medium text-[var(--muted-foreground)]">
+                        {localizeUi("ui.ui.generationparametersfields.assistantPrefill")}
+                        <HelpTooltip
+                          text={localizeUi(
+                            "ui.ui.generationparametersfields.optionalAssistantRoleTextAppendedAfterTheFinalUser",
+                          )}
+                          size="0.625rem"
+                        />
+                      </span>
+                      <MacroTextarea
+                        value={localDefaultParameters.assistantPrefill}
+                        onChange={(nextValue) => {
+                          setLocalDefaultParameters((current) => ({ ...current, assistantPrefill: nextValue }));
+                          markDirty();
+                        }}
+                        rows={3}
+                        title={localizeUi("ui.ui.generationparametersfields.assistantPrefill")}
+                        className="mari-chrome-field mt-1 w-full !rounded-md px-3 py-2 pr-8 text-xs leading-relaxed [text-indent:0] placeholder:[text-indent:0]"
+                        placeholder={localizeUi("ui.ui.generationparametersfields.thinking", {
+                          value1: "<",
+                          value2: ">",
+                        }).trimStart()}
+                      />
+                    </div>
+                    <div>
+                      <span className="inline-flex items-center gap-1 text-[0.625rem] font-medium text-[var(--muted-foreground)]">
+                        {localizeUi("ui.ui.generationparametersfields.assistantReasoningPrefill")}
+                        <HelpTooltip
+                          text={localizeUi(
+                            "ui.ui.generationparametersfields.optionalReasoningContentOnTheFinalAssistantMessage",
+                          )}
+                          size="0.625rem"
+                        />
+                      </span>
+                      <MacroTextarea
+                        value={localDefaultParameters.assistantReasoningPrefill}
+                        onChange={(nextValue) => {
+                          setLocalDefaultParameters((current) => ({
+                            ...current,
+                            assistantReasoningPrefill: nextValue,
+                          }));
+                          markDirty();
+                        }}
+                        rows={3}
+                        title={localizeUi("ui.ui.generationparametersfields.assistantReasoningPrefill")}
+                        className="mari-chrome-field mt-1 w-full !rounded-md px-3 py-2 pr-8 text-xs leading-relaxed [text-indent:0] placeholder:[text-indent:0]"
+                      />
+                    </div>
+                  </div>
+                )}
 
               {localDefaultParametersEnabled ? (
                 <div className="rounded-xl bg-[var(--secondary)]/40 p-3 ring-1 ring-[var(--border)]">
@@ -4620,8 +4677,21 @@ function buildLanguageDefaultParameters(
   };
 }
 
-function buildConnectionPrefillParameters(applyToAllLlmCalls: boolean): Record<string, unknown> {
-  return { applyToAllLlmCalls };
+function buildConnectionPrefillParameters(
+  applyToAllLlmCalls: boolean,
+  parameters: Pick<EditableGenerationParameters, "assistantPrefill" | "assistantReasoningPrefill">,
+): Record<string, unknown> {
+  return {
+    applyToAllLlmCalls,
+    assistantPrefill: parameters.assistantPrefill,
+    assistantReasoningPrefill: parameters.assistantReasoningPrefill,
+  };
+}
+
+function hasConnectionPrefill(
+  parameters: Pick<EditableGenerationParameters, "assistantPrefill" | "assistantReasoningPrefill">,
+): boolean {
+  return !!parameters.assistantPrefill.trim() || !!parameters.assistantReasoningPrefill.trim();
 }
 
 function buildImageDefaultParameters(
@@ -4672,4 +4742,14 @@ function parseDefaultParametersRoot(raw: unknown): Record<string, unknown> {
   return parsed && typeof parsed === "object" && !Array.isArray(parsed)
     ? { ...(parsed as Record<string, unknown>) }
     : {};
+}
+
+function parseEditableGenerationParametersWithoutConnectionPrefill(
+  raw: unknown,
+): ReturnType<typeof parseEditableGenerationParameters> {
+  const root = { ...parseDefaultParametersRoot(raw) };
+  delete root.applyToAllLlmCalls;
+  delete root.assistantPrefill;
+  delete root.assistantReasoningPrefill;
+  return parseEditableGenerationParameters(root);
 }
