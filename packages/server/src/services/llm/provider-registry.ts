@@ -171,7 +171,10 @@ export function createLLMProvider(
       );
       break;
   }
-  const configured = withPhoenixLlmTracing(withConnectionDefaultParameters(resolved, defaultParameters), provider);
+  const configured = withPhoenixLlmTracing(
+    withConnectionDefaultParameters(resolved, defaultParameters, provider),
+    provider,
+  );
   if (!connectionId) return configured;
   // Pace + pause/resume outside the admission (concurrency) gate so a proxy 429 retries the same
   // connection before any fallback decision, and the per-connection throttle applies to everyone.

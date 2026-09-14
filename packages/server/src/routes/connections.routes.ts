@@ -491,6 +491,15 @@ export async function connectionsRoutes(app: FastifyInstance) {
       }
       params = { ...parsed.data };
       const rawRecord = raw as Record<string, unknown>;
+      if (
+        Object.prototype.hasOwnProperty.call(rawRecord, "applyToAllLlmCalls") &&
+        typeof rawRecord.applyToAllLlmCalls !== "boolean"
+      ) {
+        return reply.status(400).send({ error: "Invalid apply-to-all-LLM-calls setting" });
+      }
+      if (typeof rawRecord.applyToAllLlmCalls === "boolean") {
+        params.applyToAllLlmCalls = rawRecord.applyToAllLlmCalls;
+      }
       const imageCaptioningDefaults = connectionImageCaptioningDefaultsSchema.safeParse(rawRecord);
       if (!imageCaptioningDefaults.success) {
         return reply.status(400).send({

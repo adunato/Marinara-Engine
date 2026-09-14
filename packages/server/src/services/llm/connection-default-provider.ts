@@ -3,6 +3,17 @@ import { generationParametersSchema } from "@marinara-engine/shared";
 import type { ChatCompletionResult, ChatMessage, ChatOptions, LLMUsage } from "./base-provider.js";
 import { BaseLLMProvider } from "./base-provider.js";
 
+const ASSISTANT_REASONING_PREFILL_PROVIDERS = new Set([
+  "openai",
+  "openrouter",
+  "nanogpt",
+  "xai",
+  "mistral",
+  "cohere",
+  "arli",
+  "custom",
+]);
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
@@ -50,10 +61,55 @@ export function parseConnectionCustomParameters(defaultParameters: unknown): Rec
   return result.success ? mergeCustomParameters({}, result.data) : {};
 }
 
+export type ConnectionPrefillSettings = {
+  applyToAllLlmCalls: boolean;
+  assistantPrefill: string;
+  assistantReasoningPrefill: string;
+};
+
+function parseDefaultParametersRoot(defaultParameters: unknown): Record<string, unknown> {
+  let parsed = defaultParameters;
+  if (typeof parsed === "string") {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return {};
+    }
+  }
+  return isPlainRecord(parsed) ? parsed : {};
+}
+
+export function parseConnectionPrefillSettings(defaultParameters: unknown): ConnectionPrefillSettings {
+  const parsed = parseDefaultParametersRoot(defaultParameters);
+  return {
+    applyToAllLlmCalls: parsed.applyToAllLlmCalls === true,
+    assistantPrefill: typeof parsed.assistantPrefill === "string" ? parsed.assistantPrefill : "",
+    assistantReasoningPrefill:
+      typeof parsed.assistantReasoningPrefill === "string" ? parsed.assistantReasoningPrefill : "",
+  };
+}
+
+function hasMatchingPrefillMessage(
+  messages: ChatMessage[],
+  assistantPrefill: string,
+  assistantReasoningPrefill: string,
+  includeReasoning: boolean,
+): boolean {
+  const expectedContent = assistantPrefill.trimEnd();
+  const expectedReasoning = assistantReasoningPrefill.trimEnd();
+  const finalMessage = messages.at(-1);
+  if (!finalMessage || finalMessage.role !== "assistant" || finalMessage.content !== expectedContent) return false;
+  const metadata = finalMessage.providerMetadata;
+  if (!expectedReasoning) return true;
+  return includeReasoning && metadata?.partial === true && metadata.reasoning_content === expectedReasoning;
+}
+
 class ConnectionDefaultProvider extends BaseLLMProvider {
   constructor(
     private readonly provider: BaseLLMProvider,
     private readonly defaultCustomParameters: Record<string, unknown>,
+    private readonly prefillSettings: ConnectionPrefillSettings,
+    private readonly providerType: string,
   ) {
     // This facade delegates all I/O; keep connection credentials confined to the wrapped provider.
     super("", "", provider.maxContextValue ?? undefined, null, provider.maxTokensOverrideValue);
@@ -66,12 +122,47 @@ class ConnectionDefaultProvider extends BaseLLMProvider {
     };
   }
 
+  private withPrefill(messages: ChatMessage[]): ChatMessage[] {
+    if (!this.prefillSettings.applyToAllLlmCalls) return messages;
+    const assistantPrefill = this.prefillSettings.assistantPrefill.trimEnd();
+    const assistantReasoningPrefill = this.prefillSettings.assistantReasoningPrefill.trimEnd();
+    const supportsReasoning = ASSISTANT_REASONING_PREFILL_PROVIDERS.has(this.providerType.toLowerCase());
+    const shouldAppendVisible = !!assistantPrefill.trim();
+    const shouldAppendReasoning = supportsReasoning && !!assistantReasoningPrefill.trim();
+    if (!shouldAppendVisible && !shouldAppendReasoning) return messages;
+    if (
+      hasMatchingPrefillMessage(
+        messages,
+        shouldAppendVisible ? assistantPrefill : "",
+        shouldAppendReasoning ? assistantReasoningPrefill : "",
+        supportsReasoning,
+      )
+    ) {
+      return messages;
+    }
+    return [
+      ...messages,
+      {
+        role: "assistant",
+        content: shouldAppendVisible ? assistantPrefill : "",
+        ...(shouldAppendReasoning
+          ? {
+              providerMetadata: {
+                reasoning_content: assistantReasoningPrefill,
+                partial: true,
+              },
+            }
+          : {}),
+      },
+    ];
+  }
+
   async *chat(messages: ChatMessage[], options: ChatOptions): AsyncGenerator<string, LLMUsage | void, unknown> {
-    return yield* this.provider.chat(messages, this.withDefaults(options));
+    return yield* this.provider.chat(this.withPrefill(messages), this.withDefaults(options));
   }
 
   override chatComplete(messages: ChatMessage[], options: ChatOptions): Promise<ChatCompletionResult> {
-    return this.provider.chatComplete(messages, this.withDefaults(options));
+    return this.provider.chatComplete(this.withPrefill(messages), this.withDefaults(options));
   }
 
   override embed(texts: string[], model: string, signal?: AbortSignal): Promise<number[][]> {
@@ -83,9 +174,11 @@ class ConnectionDefaultProvider extends BaseLLMProvider {
 export function withConnectionDefaultParameters(
   provider: BaseLLMProvider,
   defaultParameters: unknown,
+  providerType = "custom",
 ): BaseLLMProvider {
   const customParameters = parseConnectionCustomParameters(defaultParameters);
-  return Object.keys(customParameters).length > 0
-    ? new ConnectionDefaultProvider(provider, customParameters)
+  const prefillSettings = parseConnectionPrefillSettings(defaultParameters);
+  return Object.keys(customParameters).length > 0 || prefillSettings.applyToAllLlmCalls
+    ? new ConnectionDefaultProvider(provider, customParameters, prefillSettings, providerType)
     : provider;
 }
