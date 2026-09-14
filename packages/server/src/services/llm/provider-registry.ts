@@ -172,8 +172,11 @@ export function createLLMProvider(
       );
       break;
   }
-  const configured = withPhoenixLlmTracing(
-    withConnectionDefaultParameters(resolved, defaultParameters, provider),
+  // Apply connection defaults before tracing so Phoenix records the final logical
+  // message list that will be handed to the concrete provider.
+  const configured = withConnectionDefaultParameters(
+    withPhoenixLlmTracing(resolved, provider),
+    defaultParameters,
     provider,
   );
   if (!connectionId) return configured;

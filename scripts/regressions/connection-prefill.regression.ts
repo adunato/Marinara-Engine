@@ -10,6 +10,10 @@ import {
   summarizeConnectionPrefillDiagnostics,
   withConnectionDefaultParameters,
 } from "../../packages/server/src/services/llm/connection-default-provider.js";
+import {
+  toTraceMessage,
+  traceInputMessageMetadata,
+} from "../../packages/server/src/services/llm/phoenix-tracing-provider.js";
 
 class CaptureProvider extends BaseLLMProvider {
   lastMessages: ChatMessage[] = [];
@@ -62,6 +66,14 @@ assert.deepEqual(provider.lastMessages, [
   },
 ]);
 assert.equal(original.length, 1, "injection must not mutate the workflow's message array");
+assert.deepEqual(toTraceMessage(provider.lastMessages.at(-1)!), {
+  role: "assistant",
+  content: "  visible start",
+  contents: [{ type: "reasoning", text: "  hidden start" }],
+});
+assert.deepEqual(traceInputMessageMetadata(provider.lastMessages), {
+  "llm.input_messages.1.message.provider_metadata": '{"reasoning_content":"  hidden start","partial":true}',
+});
 
 await wrapped.chatComplete(original, { model: "model", stream: false });
 assert.equal(provider.lastMessages.length, 2, "chatComplete must receive the same centralized injection");
@@ -89,6 +101,11 @@ const disabled = withConnectionDefaultParameters(
 );
 await disabled.chatComplete(original, { model: "model", stream: false });
 assert.deepEqual(disabledProvider.lastMessages, original, "disabled setting must preserve messages");
+assert.deepEqual(
+  traceInputMessageMetadata(disabledProvider.lastMessages),
+  {},
+  "disabled setting must preserve trace metadata",
+);
 
 await wrapped.embed(["text"], "embedding-model");
 assert.equal(provider.embedCalls, 1, "embedding calls must bypass message injection");
