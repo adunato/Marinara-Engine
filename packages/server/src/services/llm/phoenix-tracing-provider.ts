@@ -46,7 +46,7 @@ function getPhoenixTracer(): ReturnType<typeof trace.getTracer> | null {
   return phoenixTracer;
 }
 
-function toTraceMessage(message: ChatMessage): Message {
+export function toTraceMessage(message: ChatMessage): Message {
   const attachmentSummary = [
     message.images?.length ? `${message.images.length} image(s)` : null,
     message.files?.length ? `${message.files.length} file(s)` : null,
@@ -56,9 +56,11 @@ function toTraceMessage(message: ChatMessage): Message {
     ? `${message.content}\n\n[Attachments omitted from trace: ${attachmentSummary.join(", ")}]`
     : message.content;
 
+  const reasoningContent = message.providerMetadata?.reasoning_content;
   return {
     role: message.role,
     content,
+    ...(typeof reasoningContent === "string" ? { contents: [{ type: "reasoning", text: reasoningContent }] } : {}),
     ...(message.tool_call_id ? { toolCallId: message.tool_call_id } : {}),
     ...(message.tool_calls?.length
       ? {
@@ -69,6 +71,27 @@ function toTraceMessage(message: ChatMessage): Message {
         }
       : {}),
   };
+}
+
+/**
+ * Preserve provider-native message metadata that OpenInference's Message type
+ * does not model. OpenTelemetry attributes must be primitive values, so keep
+ * the complete metadata as a JSON string under the corresponding input-message
+ * path while standard reasoning content remains available as message contents.
+ */
+export function traceInputMessageMetadata(messages: ChatMessage[]): Record<string, string> {
+  return Object.fromEntries(
+    messages.flatMap((message, messageIndex) => {
+      if (!message.providerMetadata) return [];
+      let serialized: string;
+      try {
+        serialized = JSON.stringify(message.providerMetadata) ?? "{}";
+      } catch {
+        serialized = "{}";
+      }
+      return [[`llm.input_messages.${messageIndex}.message.provider_metadata`, serialized]];
+    }),
+  );
 }
 
 function toTraceTools(options: ChatOptions): Tool[] | undefined {
@@ -124,15 +147,16 @@ function startLlmSpan(providerName: string, messages: ChatMessage[], options: Ch
   try {
     const span = tracer.startSpan(`${providerName}.chat`);
     span.setAttribute("openinference.span.kind", "LLM");
-    span.setAttributes(
-      getLLMAttributes({
+    span.setAttributes({
+      ...getLLMAttributes({
         provider: providerName,
         modelName: options.model,
         invocationParameters: invocationParameters(options),
         inputMessages: messages.map(toTraceMessage),
         tools: toTraceTools(options),
       }),
-    );
+      ...traceInputMessageMetadata(messages),
+    });
     if (options.traceAttributes) span.setAttributes(options.traceAttributes);
     return span;
   } catch (error) {
