@@ -2954,6 +2954,20 @@ export function ChatSettingsDrawer({
     [chat.id, readLatestActiveAgentIds, updateMeta],
   );
 
+  const setLorebookKeeperEnabled = useCallback(
+    async (enabled: boolean) => {
+      const current = readLatestActiveAgentIds();
+      await updateMeta.mutateAsync({
+        id: chat.id,
+        ...(enabled ? { enableAgents: true } : {}),
+        activeAgentIds: enabled
+          ? Array.from(new Set([...current, "lorebook-keeper"]))
+          : current.filter((id) => id !== "lorebook-keeper"),
+      });
+    },
+    [chat.id, readLatestActiveAgentIds, updateMeta],
+  );
+
   const updateExpressionSetup = useCallback(
     (patch: Partial<AgentAddSetupState>) => {
       const metadataPatch: Record<string, unknown> = {};
@@ -3337,6 +3351,88 @@ export function ChatSettingsDrawer({
   const handleLorebookKeeperBackfill = useCallback(async () => {
     await retryAgents(chat.id, ["lorebook-keeper"], { lorebookKeeperBackfill: true });
   }, [chat.id, retryAgents]);
+
+  const renderLorebookKeeperSettings = () => (
+    <>
+      <div className="flex flex-col items-stretch gap-2 rounded-lg bg-[var(--background)]/75 px-3 py-2 ring-1 ring-[var(--border)] sm:flex-row sm:items-center sm:justify-between">
+        <p className="min-w-0 flex-1 text-[0.625rem] leading-snug text-[var(--muted-foreground)]">
+          {localizeUi("ui.chat.chatsettingsdrawer.chatLorebookKeeperRunsAfterAssistantRepliesGameMode")}
+        </p>
+        <div className="flex w-full min-w-0 flex-col items-stretch gap-1.5 sm:w-auto sm:shrink-0 sm:flex-row sm:items-center">
+          <AgentSettingsActionButton
+            onClick={() => {
+              onClose();
+              useUIStore.getState().openAgentDetail("lorebook-keeper");
+            }}
+            className="!h-8 !min-h-8 w-full whitespace-nowrap !py-0 sm:w-auto"
+          >
+            <Settings2 size="0.75rem" />
+            <span>{localizeUi("ui.chat.chatsettingsdrawer.openSetup")}</span>
+          </AgentSettingsActionButton>
+          <AgentSettingsActionButton
+            onClick={handleLorebookKeeperBackfill}
+            disabled={agentProcessing}
+            className="!h-8 !min-h-8 w-full whitespace-nowrap !py-0 sm:w-auto"
+            variant="primary"
+          >
+            <RefreshCw size="0.75rem" className={cn(agentProcessing && "animate-spin")} />
+            <span>{localizeUi("ui.chat.chatsettingsdrawer.backfillUnprocessed")}</span>
+          </AgentSettingsActionButton>
+        </div>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="flex min-w-0 flex-col gap-1 text-[0.625rem] text-[var(--muted-foreground)]">
+          <span className="font-medium text-[var(--foreground)]">
+            {localizeUi("ui.chat.agentaddsetupfields.targetLorebook")}
+          </span>
+          <select
+            value={lorebookKeeperTargetLorebookId}
+            onChange={(e) =>
+              updateMeta.mutate({
+                id: chat.id,
+                lorebookKeeperTargetLorebookId: e.target.value || null,
+              })
+            }
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-xs text-[var(--foreground)]"
+          >
+            <option value="">{localizeUi("ui.chat.agentaddsetupfields.autoSelectFirstWritableLorebook")}</option>
+            {((lorebooks ?? []) as Array<{ id: string; name: string }>).map((lorebook) => (
+              <option key={lorebook.id} value={lorebook.id}>
+                {lorebook.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex min-w-0 flex-col gap-1 text-[0.625rem] text-[var(--muted-foreground)]">
+          <span className="font-medium text-[var(--foreground)]">
+            {localizeUi("ui.chat.agentaddsetupfields.readBehind")}
+          </span>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            step={1}
+            value={lorebookKeeperReadBehindMessages}
+            onChange={(e) => {
+              const nextValue = e.target.value === "" ? 0 : Number.parseInt(e.target.value, 10);
+              updateMeta.mutate({
+                id: chat.id,
+                lorebookKeeperReadBehindMessages: Number.isFinite(nextValue)
+                  ? Math.max(0, Math.min(100, nextValue))
+                  : 0,
+              });
+            }}
+            className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-xs text-[var(--foreground)]"
+          />
+        </label>
+      </div>
+
+      <p className="text-[0.625rem] text-[var(--muted-foreground)]">
+        {localizeUi("ui.chat.chatsettingsdrawer.readBehindUsesAssistantMessages0MeansTheNewest")}
+      </p>
+    </>
+  );
 
   const handleRerunCustomAgent = useCallback(
     async (agentId: string) => {
@@ -6744,6 +6840,44 @@ export function ChatSettingsDrawer({
                   </AgentSettingsCard>
                 )}
 
+                {availableAgents.some((agent) => agent.id === "lorebook-keeper") && (
+                  <AgentSettingsCard
+                    id={getAgentSettingsMenuId(chat.id, "lorebook-keeper")}
+                    icon={renderRoleplayAgentMenuIcon("lorebook-keeper")}
+                    title={lorebookKeeperAgentMeta.name}
+                    description={lorebookKeeperAgentMeta.description}
+                    initialOpen={false}
+                  >
+                    <SettingsSwitch
+                      label={lorebookKeeperAgentMeta.name}
+                      description={lorebookKeeperAgentMeta.description}
+                      checked={metadata.enableAgents === true && lorebookKeeperActive}
+                      onChange={(enabled) => {
+                        void setLorebookKeeperEnabled(enabled).catch((error) => {
+                          void showAlertDialog({
+                            title: lorebookKeeperAgentMeta.name,
+                            message:
+                              error instanceof Error
+                                ? error.message
+                                : localizeUi("ui.chat.chatsettingsdrawer.failedToUpdateLorebookKeeper"),
+                          });
+                        });
+                      }}
+                      labelPosition="start"
+                      className={cn(
+                        "justify-between rounded-lg px-3 py-2.5 text-left",
+                        metadata.enableAgents === true && lorebookKeeperActive
+                          ? "bg-[var(--primary)]/10 ring-1 ring-[var(--primary)]/30"
+                          : "bg-[var(--background)]/75 ring-1 ring-[var(--border)] hover:bg-[var(--accent)]",
+                      )}
+                      labelClassName="text-xs font-medium"
+                    />
+                    {metadata.enableAgents === true && lorebookKeeperActive && (
+                      <div className="space-y-2">{renderLorebookKeeperSettings()}</div>
+                    )}
+                  </AgentSettingsCard>
+                )}
+
                 {hasConversationCommands && (
                   <div className="space-y-3">
                     <AgentSettingsCard
@@ -7907,7 +8041,7 @@ export function ChatSettingsDrawer({
 
                   {!isGame && (
                     <div className="flex flex-col gap-2">
-                      {metadata.enableAgents && !isGame && lorebookKeeperActive && (
+                      {isRoleplayMode && metadata.enableAgents && lorebookKeeperActive && (
                         <AgentSettingsCard
                           id={getAgentSettingsMenuId(chat.id, "lorebook-keeper")}
                           icon={renderRoleplayAgentMenuIcon("lorebook-keeper")}
@@ -7916,87 +8050,7 @@ export function ChatSettingsDrawer({
                           order={getRoleplayAgentSettingsOrder("lorebook-keeper")}
                           onRemove={getRoleplayAgentMenuRemoveHandler("lorebook-keeper", lorebookKeeperAgentMeta.name)}
                         >
-                          <div className="flex flex-col items-stretch gap-2 rounded-lg bg-[var(--background)]/75 px-3 py-2 ring-1 ring-[var(--border)] sm:flex-row sm:items-center sm:justify-between">
-                            <p className="min-w-0 flex-1 text-[0.625rem] leading-snug text-[var(--muted-foreground)]">
-                              {localizeUi(
-                                "ui.chat.chatsettingsdrawer.chatLorebookKeeperRunsAfterAssistantRepliesGameMode",
-                              )}
-                            </p>
-                            <div className="flex w-full min-w-0 flex-col items-stretch gap-1.5 sm:w-auto sm:shrink-0 sm:flex-row sm:items-center">
-                              <AgentSettingsActionButton
-                                onClick={() => {
-                                  onClose();
-                                  useUIStore.getState().openAgentDetail("lorebook-keeper");
-                                }}
-                                className="!h-8 !min-h-8 w-full whitespace-nowrap !py-0 sm:w-auto"
-                              >
-                                <Settings2 size="0.75rem" />
-                                <span>{localizeUi("ui.chat.chatsettingsdrawer.openSetup")}</span>
-                              </AgentSettingsActionButton>
-                              <AgentSettingsActionButton
-                                onClick={handleLorebookKeeperBackfill}
-                                disabled={agentProcessing}
-                                className="!h-8 !min-h-8 w-full whitespace-nowrap !py-0 sm:w-auto"
-                                variant="primary"
-                              >
-                                <RefreshCw size="0.75rem" className={cn(agentProcessing && "animate-spin")} />
-                                <span>{localizeUi("ui.chat.chatsettingsdrawer.backfillUnprocessed")}</span>
-                              </AgentSettingsActionButton>
-                            </div>
-                          </div>
-                          <div className="grid gap-2 sm:grid-cols-2">
-                            <label className="flex min-w-0 flex-col gap-1 text-[0.625rem] text-[var(--muted-foreground)]">
-                              <span className="font-medium text-[var(--foreground)]">
-                                {localizeUi("ui.chat.agentaddsetupfields.targetLorebook")}
-                              </span>
-                              <select
-                                value={lorebookKeeperTargetLorebookId}
-                                onChange={(e) =>
-                                  updateMeta.mutate({
-                                    id: chat.id,
-                                    lorebookKeeperTargetLorebookId: e.target.value || null,
-                                  })
-                                }
-                                className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-xs text-[var(--foreground)]"
-                              >
-                                <option value="">
-                                  {localizeUi("ui.chat.agentaddsetupfields.autoSelectFirstWritableLorebook")}
-                                </option>
-                                {((lorebooks ?? []) as Array<{ id: string; name: string }>).map((lorebook) => (
-                                  <option key={lorebook.id} value={lorebook.id}>
-                                    {lorebook.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </label>
-
-                            <label className="flex min-w-0 flex-col gap-1 text-[0.625rem] text-[var(--muted-foreground)]">
-                              <span className="font-medium text-[var(--foreground)]">
-                                {localizeUi("ui.chat.agentaddsetupfields.readBehind")}
-                              </span>
-                              <input
-                                type="number"
-                                min={0}
-                                max={100}
-                                step={1}
-                                value={lorebookKeeperReadBehindMessages}
-                                onChange={(e) => {
-                                  const nextValue = e.target.value === "" ? 0 : Number.parseInt(e.target.value, 10);
-                                  updateMeta.mutate({
-                                    id: chat.id,
-                                    lorebookKeeperReadBehindMessages: Number.isFinite(nextValue)
-                                      ? Math.max(0, Math.min(100, nextValue))
-                                      : 0,
-                                  });
-                                }}
-                                className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-xs text-[var(--foreground)]"
-                              />
-                            </label>
-                          </div>
-
-                          <p className="text-[0.625rem] text-[var(--muted-foreground)]">
-                            {localizeUi("ui.chat.chatsettingsdrawer.readBehindUsesAssistantMessages0MeansTheNewest")}
-                          </p>
+                          {renderLorebookKeeperSettings()}
                         </AgentSettingsCard>
                       )}
 
