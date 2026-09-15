@@ -3172,6 +3172,7 @@
   "ui.chat.chatsettingsdrawer.failedToGenerateSchedules": "Failed to generate schedules.",
   "ui.chat.chatsettingsdrawer.failedToSaveProseGuardianChanges": "Failed to save Prose Guardian changes.",
   "ui.chat.chatsettingsdrawer.failedToUpdateExpressionEngine": "Failed to update Expression Engine.",
+  "ui.chat.chatsettingsdrawer.failedToUpdateLorebookKeeper": "Failed to update Lorebook Keeper.",
   "ui.chat.chatsettingsdrawer.failedToUpdateGameWidgets": "Failed to update game widgets.",
   "ui.chat.chatsettingsdrawer.failedToUpdateLongTermMemory": "Failed to update Long-Term Memory.",
   "ui.chat.chatsettingsdrawer.finalGenerationPrompts": "Final Generation Prompts",
