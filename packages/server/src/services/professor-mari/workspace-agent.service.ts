@@ -99,7 +99,6 @@ import {
   type SensitiveWorkspaceSnapshot,
 } from "./workspace-shell-sandbox.js";
 import { personalServerExtensionRuntime } from "../extensions/personal-server-extension-runtime.js";
-import { isLocalInferenceBaseUrl } from "../../middleware/ip-allowlist.js";
 import {
   bashCommandTargetsSensitivePath,
   isPackageManagerMutationCommand,

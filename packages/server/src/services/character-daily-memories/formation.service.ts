@@ -216,7 +216,6 @@ async function resolveFormationConnection(db: DB, requestedId?: string | null): 
     };
   const baseUrl = resolveBaseUrl(primary);
   if (!baseUrl || primary.provider === "image_generation" || primary.provider === "video_generation") return null;
-  const storedOptions = resolveStoredChatOptions(primary.defaultParameters, primary.provider, primary.model);
   const provider = createLLMProvider(
     primary.provider,
     baseUrl,
