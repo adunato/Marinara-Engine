@@ -1,8 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  CharacterDailyMemorySettingsPatch,
-  CharacterDailyMemoryWindow,
-} from "@marinara-engine/shared";
+import type { CharacterDailyMemorySettingsPatch, CharacterDailyMemoryWindow } from "@marinara-engine/shared";
 import {
   characterDailyMemoriesApi,
   type AddCharacterDailyMemoryInput,

@@ -1358,16 +1358,12 @@ async function buildRetryAgentContext(args: {
       }
       const affectTargetIds =
         chatMode === "conversation"
-          ? resolveConversationAffectTargetIds(
-              resolvedLastAssistantContent,
-              agentContext.characters,
-              [...expressionTargetIds],
-            )
+          ? resolveConversationAffectTargetIds(resolvedLastAssistantContent, agentContext.characters, [
+              ...expressionTargetIds,
+            ])
           : [...expressionTargetIds];
       const targetedSprites =
-        affectTargetIds.length > 0
-          ? perChar.filter((sprite) => affectTargetIds.includes(sprite.characterId))
-          : perChar;
+        affectTargetIds.length > 0 ? perChar.filter((sprite) => affectTargetIds.includes(sprite.characterId)) : perChar;
       if (targetedSprites.length > 0 || affectTargetIds.length > 0) {
         agentContext.memory._availableSprites = targetedSprites;
         if (targetedSprites.length > 0) {

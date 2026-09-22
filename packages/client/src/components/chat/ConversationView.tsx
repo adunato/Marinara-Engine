@@ -1440,8 +1440,8 @@ export function ConversationView({
                   contentParts={liveStreamContentParts}
                   visiblePartCount={liveStreamContentParts?.length}
                   bubbleGroupPosition="single"
-                 translationDisplayOnly={chatMeta.translationDisplayOnly === true}
-                 expressionAvatarResolver={expressionAvatarResolver}
+                  translationDisplayOnly={chatMeta.translationDisplayOnly === true}
+                  expressionAvatarResolver={expressionAvatarResolver}
                 />
               )}
             </Fragment>
@@ -1473,8 +1473,8 @@ export function ConversationView({
             contentParts={liveStreamContentParts}
             visiblePartCount={liveStreamContentParts?.length}
             bubbleGroupPosition="single"
-           translationDisplayOnly={chatMeta.translationDisplayOnly === true}
-           expressionAvatarResolver={expressionAvatarResolver}
+            translationDisplayOnly={chatMeta.translationDisplayOnly === true}
+            expressionAvatarResolver={expressionAvatarResolver}
           />
         )}
 

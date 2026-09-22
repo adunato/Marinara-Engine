@@ -14,19 +14,8 @@ export const CHARACTER_DAILY_MEMORY_DEFAULT_PROMPT =
   "Review this Conversation for the target character and return up to ten nuanced, short-paragraph memories when warranted. Return fewer or zero when appropriate. Each memory must include an importance score from 1 through 5. Only include information the target character would reasonably remember.";
 
 export type CharacterDailyMemoryDayStatus = "pending" | "partial" | "complete" | "empty" | "failed" | "deleted";
-export type CharacterDailyMemoryRunKind =
-  | "scheduled"
-  | "startup"
-  | "manual-generate"
-  | "regenerate"
-  | "manual-only";
-export type CharacterDailyMemoryRunStatus =
-  | "pending"
-  | "running"
-  | "partial"
-  | "complete"
-  | "empty"
-  | "failed";
+export type CharacterDailyMemoryRunKind = "scheduled" | "startup" | "manual-generate" | "regenerate" | "manual-only";
+export type CharacterDailyMemoryRunStatus = "pending" | "running" | "partial" | "complete" | "empty" | "failed";
 export type CharacterDailyMemoryRunSourceStatus = "pending" | "running" | "success" | "empty" | "failed";
 export type CharacterDailyMemoryOrigin = "formed" | "manual";
 

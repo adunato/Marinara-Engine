@@ -1461,7 +1461,7 @@ function CharacterSummaryField({
       <p className="text-right text-[0.625rem] text-[var(--muted-foreground)]">
         {String(formData.summary ?? "").length}/500
       </p>
-     </div>
+    </div>
   );
 }
 
