@@ -6,23 +6,10 @@ import {
 
 const retrievalResult = {
   available: true,
-  results: [
+  days: [
     {
-      id: "memory-1",
-      characterId: "jace-voss",
-      dayId: "day-1",
-      runId: "run-1",
-      text: "Jace reconciled with his sister.",
-      importance: 5,
-      embedding: [0.1, 0.2, 0.3],
-      embeddingSpaceId: "local-minilm-v1",
-      sourceConversationName: "Family dinner",
-      createdAt: "2026-09-04T12:00:00.000Z",
-      updatedAt: "2026-09-04T12:00:00.000Z",
-      semanticScore: 0.9,
-      importanceScore: 1,
-      recencyScore: 0.8,
-      rankScore: 0.92,
+      date: "2026-09-04",
+      memories: [{ text: "Jace reconciled with his sister.", importance: 5 }],
     },
   ],
   diagnostics: {
@@ -40,14 +27,10 @@ const projected = projectCharacterDailyMemorySearchResult(retrievalResult);
 
 assert.deepEqual(projected, {
   available: true,
-  results: [
+  days: [
     {
-      id: "memory-1",
-      text: "Jace reconciled with his sister.",
-      importance: 5,
-      createdAt: "2026-09-04T12:00:00.000Z",
-      sourceConversationName: "Family dinner",
-      rankScore: 0.92,
+      date: "2026-09-04",
+      memories: [{ text: "Jace reconciled with his sister.", importance: 5 }],
     },
   ],
   diagnostics: {
