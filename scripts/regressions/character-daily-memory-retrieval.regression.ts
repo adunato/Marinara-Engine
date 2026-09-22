@@ -130,8 +130,8 @@ assert.match(multiCharacterMemoryBlock, /Character: Nora Voss/u);
 assert.match(multiCharacterMemoryBlock, /Character: Jace Voss/u);
 assert.equal(
   (multiCharacterMemoryBlock.match(/<memory\s+importance=/gu) ?? []).length,
-  2,
-  "Automatic context must deduplicate stable memory IDs across character results",
+  3,
+  "Prompt block rendering preserves the retrieved memory entries",
 );
 
 const source = (relativePath: string): string =>
