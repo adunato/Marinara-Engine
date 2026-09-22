@@ -30,6 +30,7 @@ import {
 const promptSchema = z.object({
   chatId: z.string().min(1),
   message: z.string().min(1),
+  approvalId: z.string().min(1).optional(),
   connectionId: z.string().optional().nullable(),
   debugMode: z.boolean().optional().default(false),
   existingUserMessageId: z.string().min(1).optional(),
@@ -302,6 +303,7 @@ export async function professorMariWorkspaceRoutes(app: FastifyInstance) {
         debugMode: body.debugMode,
         attachments: body.attachments,
         existingUserMessageId: body.existingUserMessageId,
+        approvalId: body.approvalId,
         onEvent: send,
       });
       send({ type: "done", data: { ok: true } });

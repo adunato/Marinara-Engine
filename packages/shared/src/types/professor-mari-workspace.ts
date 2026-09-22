@@ -35,6 +35,8 @@ export interface MariSuggestionChip {
   id: string;
   label: string;
   prompt: string;
+  /** Server-owned reference for an action that must not be reconstructed by the model. */
+  approvalId?: string;
   entity?: MariChipEntity;
   icon?: string;
   tone?: MariChipTone;
@@ -209,6 +211,9 @@ export function sanitizeMariSuggestionChips(raw: unknown, options: { maxChips?: 
       label,
       prompt,
     };
+    if (typeof record.approvalId === "string" && record.approvalId.trim()) {
+      chip.approvalId = truncateMariChipText(record.approvalId, 120);
+    }
     const entity = normalizeMariChipEntity(record.entity);
     if (entity) chip.entity = entity;
     if (typeof record.icon === "string" && record.icon.trim()) {

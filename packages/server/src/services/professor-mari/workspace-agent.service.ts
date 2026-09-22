@@ -1,6 +1,7 @@
 // ──────────────────────────────────────────────
 // Professor Mari native command workspace runtime
 // ──────────────────────────────────────────────
+import { randomUUID } from "node:crypto";
 import { constants, existsSync, lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { copyFile, link, mkdir, readdir, readFile, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { delimiter, dirname, join, relative, resolve } from "node:path";
@@ -166,6 +167,16 @@ type AssistantWorkspaceAction = {
   assistantHistoryContent: string;
 };
 
+type PendingAuthorizationRecord = {
+  id: string;
+  chatId: string;
+  connectionId: string;
+  commands: WorkspaceCommandCall[];
+  createdAt: number;
+  expiresAt: number;
+  status: "pending" | "consuming" | "consumed" | "failed";
+};
+
 const WORKSPACE_TOOLS: MariWorkspaceToolName[] = [
   "docs_search",
   "docs_read",
@@ -197,6 +208,7 @@ const MAX_VERIFICATION_REPAIR_ROUNDS = 2;
 const MAX_MIDRUN_CLAIM_REPAIR_ROUNDS = 2;
 const MAX_REPEATED_COMMAND_FAILURES = 3;
 const MAX_HISTORY_MESSAGES = 40;
+const PENDING_AUTHORIZATION_TTL_MS = 15 * 60 * 1000;
 const MAX_PARALLEL_READONLY_COMMANDS = 4;
 const RECENT_WORKSPACE_CONTINUITY_LIMIT = 4;
 const COMMAND_OUTPUT_LIMIT = 32_000;
@@ -2421,6 +2433,10 @@ export class ProfessorMariWorkspaceService {
   // her mutations so path validation and the operation cannot overlap another
   // agent mutation; user and host processes remain outside this sandbox boundary.
   private workspaceMutationTail: Promise<void> = Promise.resolve();
+  // Approval payloads stay server-owned. The opaque id is the only part sent to the browser;
+  // process-local lifetime is intentional until the existing conversation store can hold a
+  // redacted, durable approval record without exposing the command payload to the client.
+  private readonly pendingAuthorizations = new Map<string, PendingAuthorizationRecord>();
 
   constructor(private readonly app: FastifyInstance) {}
 
@@ -2430,7 +2446,10 @@ export class ProfessorMariWorkspaceService {
       this.workspaceRoot = resolve(workspaceRoot);
       this.workspaceChangeReviews.setWorkspaceRoot(this.workspaceRoot);
     }
-    if (!enabled) void this.abort();
+    if (!enabled) {
+      this.pendingAuthorizations.clear();
+      void this.abort();
+    }
   }
 
   private async readPermissionsMode(): Promise<MariPermissionsMode> {
@@ -2513,6 +2532,7 @@ export class ProfessorMariWorkspaceService {
   async reset(options?: { clearHistory?: boolean }) {
     await this.abort();
     this.lastError = null;
+    this.pendingAuthorizations.clear();
     if (options?.clearHistory === true) await getMariDbService(this.app.db).clearHistory();
   }
 
@@ -2528,6 +2548,96 @@ export class ProfessorMariWorkspaceService {
     return this.workspaceChangeReviews.reject(id);
   }
 
+  private createPendingAuthorization(args: {
+    chatId: string;
+    connectionId: string;
+    commands: WorkspaceCommandCall[];
+  }): PendingAuthorizationRecord {
+    const mutationCommands = args.commands.filter(isMutatingWorkspaceCommand);
+    const validationIssue = mutationCommands
+      .map((command) => workspaceCommandValidationIssue(command))
+      .find((issue): issue is string => Boolean(issue));
+    if (validationIssue) throw new Error(`Cannot stage the proposed workspace change: ${validationIssue}`);
+
+    const now = Date.now();
+    const record: PendingAuthorizationRecord = {
+      id: randomUUID(),
+      chatId: args.chatId,
+      connectionId: args.connectionId,
+      commands: structuredClone(args.commands),
+      createdAt: now,
+      expiresAt: now + PENDING_AUTHORIZATION_TTL_MS,
+      status: "pending",
+    };
+    this.pendingAuthorizations.set(record.id, record);
+    return record;
+  }
+
+  private async replayPendingAuthorization(args: {
+    approvalId: string;
+    chatId: string;
+    connectionId: string;
+    onEvent: PromptEventSink;
+  }): Promise<void> {
+    const record = this.pendingAuthorizations.get(args.approvalId);
+    if (!record) throw new Error("This Professor Mari approval is missing or has expired.");
+    if (record.chatId !== args.chatId || record.connectionId !== args.connectionId) {
+      throw new Error("This Professor Mari approval belongs to a different conversation or connection.");
+    }
+    if (record.expiresAt <= Date.now()) {
+      record.status = "failed";
+      throw new Error("This Professor Mari approval has expired. Ask her to propose the change again.");
+    }
+    if (record.status !== "pending") {
+      throw new Error("This Professor Mari approval was already used or is no longer available.");
+    }
+
+    // Claim synchronously before any await so two Accept clicks cannot execute the payload twice.
+    record.status = "consuming";
+    const controller = new AbortController();
+    this.abortController?.abort();
+    this.abortController = controller;
+    this.active = true;
+    const trace: MariWorkspaceTraceItem[] = [];
+    try {
+      await this.ensureMariCliShim();
+      const content = "Applying the approved Professor Mari change...";
+      appendTraceStatus(trace, content);
+      args.onEvent({ type: "status", data: { content, kind: "info", level: "info" } });
+      const results = await this.executeWorkspaceCommandBatch(
+        record.commands,
+        controller.signal,
+        trace,
+        args.onEvent,
+      );
+      const failed = results.find((result) => !result.success);
+      if (failed) throw new Error(`Approved ${failed.name} failed: ${failed.output}`);
+
+      record.status = "consumed";
+      const resultText = "Applied the approved Professor Mari change.";
+      appendTraceText(trace, resultText);
+      for (const chunk of chunkText(resultText)) args.onEvent({ type: "token", data: chunk });
+      const chatStorage = createChatsStorage(this.app.db);
+      const message = await chatStorage.createMessage({
+        chatId: args.chatId,
+        role: "assistant",
+        characterId: PROFESSOR_MARI_ID,
+        content: resultText,
+      });
+      if (message) {
+        const extra = { mariWorkspaceTimeline: sanitizeTraceForStorage(trace) };
+        await chatStorage.updateMessageExtra(message.id, extra);
+        await chatStorage.updateSwipeExtra(message.id, 0, extra);
+      }
+    } catch (error) {
+      if (record.status === "consuming") record.status = "failed";
+      throw error;
+    } finally {
+      if (this.abortController === controller) this.abortController = null;
+      this.active = false;
+    }
+  }
+
   async prompt(args: {
     chatId: string;
     text: string;
@@ -2535,6 +2645,7 @@ export class ProfessorMariWorkspaceService {
     debugMode?: boolean;
     attachments?: ProfessorMariPromptAttachment[];
     existingUserMessageId?: string;
+    approvalId?: string;
     onEvent: PromptEventSink;
   }) {
     if (!this.enabled) throw new Error("Professor Mari workspace mode is disabled.");
@@ -2568,6 +2679,17 @@ export class ProfessorMariWorkspaceService {
       await chatStorage.updateSwipeExtra(userMessage.id, 0, extra);
     }
 
+    if (args.approvalId) {
+      await this.replayPendingAuthorization({
+        approvalId: args.approvalId,
+        chatId: args.chatId,
+        connectionId: connection.id,
+        onEvent: args.onEvent,
+      });
+      args.onEvent({ type: "metadata", data: { connection: connectionSummary(connection) ?? undefined } });
+      return;
+    }
+
     const controller = new AbortController();
     this.abortController?.abort();
     this.abortController = controller;
@@ -2594,6 +2716,7 @@ export class ProfessorMariWorkspaceService {
     // so only the user's reply or Accept can answer it, never a later round
     // of her own. A user reply or Accept starts a new run with a fresh latch.
     let runAskedForApproval = false;
+    let runPendingApprovalId: string | null = null;
     // #5740: the understood-request record THIS run wrote, if any. The shared
     // field can be overwritten by a superseding run at any time, so every
     // update below checks identity against this reference first - a run may
@@ -2620,7 +2743,10 @@ export class ProfessorMariWorkspaceService {
       persistedAssistantMessage = message;
 
       const extraUpdate: Record<string, unknown> = {};
-      if (runEndedWithDeferral) extraUpdate.mariDeferredMutations = true;
+      if (runEndedWithDeferral) {
+        extraUpdate.mariDeferredMutations = true;
+        if (runPendingApprovalId) extraUpdate.mariPendingApprovalId = runPendingApprovalId;
+      }
       const storedTrace = sanitizeTraceForStorage(workspaceTrace);
       if (thinkingText.trim()) extraUpdate.thinking = thinkingText;
       if (storedTrace.length > 0) extraUpdate.mariWorkspaceTimeline = storedTrace;
@@ -2808,12 +2934,18 @@ export class ProfessorMariWorkspaceService {
           this.latestUnderstoodRequest = runUnderstoodRequest;
         }
         if (shouldDeferMutations) {
+          const pendingAuthorization = this.createPendingAuthorization({
+            chatId: args.chatId,
+            connectionId: connection.id,
+            commands: parsedAction.commands,
+          });
+          runPendingApprovalId = pendingAuthorization.id;
           runEndedWithDeferral = true;
           // #5748: the chip is the shared constant so the client's persisted-
           // deferral re-derivation (from mariDeferredMutations) can never
           // drift from what this event sends.
           action.suggestions = [
-            MARI_AUTHORIZATION_ACCEPT_CHIP,
+            { ...MARI_AUTHORIZATION_ACCEPT_CHIP, approvalId: pendingAuthorization.id },
             ...action.suggestions.filter((chip) => chip.id !== MARI_AUTHORIZATION_ACCEPT_CHIP.id),
           ];
           const content =

@@ -3366,11 +3366,15 @@ export function HomeProfessorMariChat({
     !isBusy &&
     lastLoadedMessage?.role === "assistant" &&
     lastLoadedMessageExtra?.mariDeferredMutations === true;
+  const pendingApprovalId =
+    typeof lastLoadedMessageExtra?.mariPendingApprovalId === "string"
+      ? lastLoadedMessageExtra.mariPendingApprovalId
+      : undefined;
   const storeChipsForChat = mariChipsChatId === chatId ? mariChips : [];
   const visibleSuggestionChips =
     pendingDeferredMutations && !storeChipsForChat.some((chip) => chip.id === MARI_AUTHORIZATION_ACCEPT_CHIP.id)
       ? withHeldChangeDeclineChip([
-          MARI_AUTHORIZATION_ACCEPT_CHIP,
+          { ...MARI_AUTHORIZATION_ACCEPT_CHIP, approvalId: pendingApprovalId },
           ...(professorMariSuggestionsEnabled ? storeChipsForChat : []),
         ])
       : storeChipsForChat.some((chip) => chip.id === "authorization-accept")
@@ -4236,7 +4240,7 @@ export function HomeProfessorMariChat({
 
   function handleSuggestionSelect(chip: MariSuggestionChip) {
     if (chip.id === MARI_AUTHORIZATION_ACCEPT_CHIP.id || chip.id === MARI_AUTHORIZATION_DECLINE_CHIP.id) {
-      void handleSubmit(chip.prompt);
+      void handleSubmit(chip.prompt, chip.approvalId);
       return;
     }
     if (guidedPlanStep) {
@@ -4942,6 +4946,7 @@ export function HomeProfessorMariChat({
       text: string,
       attachments: ProfessorMariAttachment[] = [],
       existingUserMessageId?: string,
+      approvalId?: string,
     ) => {
       // A mode change immediately before send must not race its PUTs: the run
       // resolves the mode server-side, so the WHOLE shared write chain - the
@@ -4986,6 +4991,7 @@ export function HomeProfessorMariChat({
             debugMode: useUIStore.getState().debugMode,
             attachments,
             existingUserMessageId,
+            approvalId,
           },
           controller.signal,
           // Backgrounding leaves the socket half-open; detach on resume. The
@@ -5294,7 +5300,7 @@ export function HomeProfessorMariChat({
     [chatId, isBusy, loadMessages, localizeUi],
   );
 
-  async function handleSubmit(overrideText?: string) {
+  async function handleSubmit(overrideText?: string, approvalId?: string) {
     const text = (overrideText ?? draft).trim();
     const submittedAttachments = attachments;
     const messageText = text || (submittedAttachments.length > 0 ? "Please inspect the attached file." : "");
@@ -5327,6 +5333,8 @@ export function HomeProfessorMariChat({
         chat,
         messageText,
         submittedAttachments,
+        undefined,
+        approvalId,
       );
       void refreshAfterWorkspaceRun(chat.id, runId);
       if (!received && !hiddenDuringStream) {

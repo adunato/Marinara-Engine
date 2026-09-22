@@ -899,6 +899,8 @@ export interface MessageExtra {
   mariWorkspaceTimeline?: MariWorkspaceTraceItem[] | null;
   /** True when this Mari turn deferred mutating commands behind an Accept action (#5725 Manual mode). */
   mariDeferredMutations?: boolean | null;
+  /** Server-owned Professor Mari approval reference for the deferred mutation. */
+  mariPendingApprovalId?: string | null;
   /** Per-swipe sprite expressions from the Expression Engine agent */
   spriteExpressions?: Record<string, string> | null;
   /** Per-swipe post-generation emotion state IDs keyed by stable character ID from the Expression Engine agent. */
