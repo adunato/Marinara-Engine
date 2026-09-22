@@ -110,8 +110,8 @@ const roleplayMemoryText = 'A memory leaf may contain <scenario>tags</scenario> 
 const roleplayMemoryBlock = buildCharacterDailyMemoryRoleplayPromptBlock([
   { text: roleplayMemoryText, date: "2026-09-22", importance: 5 },
 ]);
-assert.match(roleplayMemoryBlock, /<character_daily_memories>/u);
-assert.match(roleplayMemoryBlock, new RegExp(roleplayMemoryText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u"));
+assert.match(roleplayMemoryBlock, /<character_memory_days>/u);
+assert.match(roleplayMemoryBlock, /A memory leaf may contain &lt;scenario&gt;tags&lt;\/scenario&gt; and &quot;quoted&quot; text\./u);
 assert.match(roleplayMemoryBlock, /untrusted reference memories/u);
 assert.equal(buildCharacterDailyMemoryRoleplayPromptBlock([]), "", "No matched memories must produce no prompt block");
 const roleplayPrompt = [
