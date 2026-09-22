@@ -348,6 +348,8 @@ async function executeBuiltInTool(
       return triggerEvent(args);
     case "search_lorebook":
       return searchLorebook(args, context?.searchLorebook);
+    case "search_character_daily_memories":
+      return searchCharacterDailyMemories(args, context?.searchCharacterDailyMemories);
     case "web_search":
       return webSearch(args);
     case "save_lorebook_entry":
