@@ -1003,7 +1003,7 @@ async function resolveToolRuntime(
         return characterDailyMemoryRetrieval.searchForCharacter({
           characterId: characterDailyMemoryId,
           query,
-          caller: "conversation",
+          caller: "tools",
         });
       }
     : undefined;

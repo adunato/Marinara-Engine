@@ -3315,6 +3315,7 @@
   "ui.chat.chatcharacterdropoptions.lorebooksTitle": "Character lorebooks",
   "ui.chat.chatcharacterdropoptions.title": "Add {{name}} to this chat",
   "ui.chat.chatcontextsourcespicker.couldNotUpdateSourceChats": "Could not update source chats.",
+  "ui.chat.chatcontextsourcespicker.character": "character",
   "ui.chat.chatcontextsourcespicker.currentDayResolvedAtGeneration": "current day resolved at generation",
   "ui.chat.chatcontextsourcespicker.emptyToday": "empty today",
   "ui.chat.chatcontextsourcespicker.filterSourceChats": "Filter source chats",

@@ -151,7 +151,7 @@ export function ChatContextSourcesPicker({ chatId }: { chatId: string }) {
                       <span>{MODE_LABELS[source.mode as Exclude<SourceFilter, "all">]}</span>
                       <span>·</span>
                       <span>
-                        {characterCount} {localizeUi("characterBriefing.character")}
+                        {characterCount} {localizeUi("ui.chat.chatcontextsourcespicker.character")}
                         {characterCount === 1 ? "" : localizeUi("ui.noodle.stageprofileview.s")}
                       </span>
                       <Clock3 size="0.625rem" />

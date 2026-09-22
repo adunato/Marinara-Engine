@@ -244,6 +244,8 @@ export interface ToolExecutionContext {
   onUpdateMetadata?: (patch: MetadataPatchInput) => Promise<MetadataPatch>;
   customTools?: CustomToolDef[];
   searchLorebook?: LorebookSearchFn;
+  /** Host-bound Character Daily Memory retrieval. */
+  searchCharacterDailyMemories?: CharacterDailyMemorySearchFn;
   saveLorebookEntry?: SaveLorebookEntryFn;
   replaceChatMessageContent?: ReplaceChatMessageContentFn;
   spotify?: SpotifyCredentials;

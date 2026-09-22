@@ -17,7 +17,7 @@ export type CharacterDailyMemoryRetrievalResult = CharacterDailyMemory & {
   rankScore: number;
 };
 
-export type CharacterDailyMemoryRetrievalCaller = "preview" | "conversation" | "briefing" | "roleplay";
+export type CharacterDailyMemoryRetrievalCaller = "preview" | "conversation" | "roleplay" | "tools";
 
 export type CharacterDailyMemoryRetrievalSettings = Pick<
   CharacterDailyMemorySettings,
@@ -340,7 +340,7 @@ export function createCharacterDailyMemoryRetrievalService(args: { db: DB; stora
       caller?: CharacterDailyMemoryRetrievalCaller;
       signal?: AbortSignal;
     }): Promise<CharacterDailyMemoryRetrieval> {
-      const caller = input.caller ?? "briefing";
+      const caller = input.caller ?? "tools";
       const makeDiagnostics = (
         values: Omit<CharacterDailyMemoryRetrievalDiagnostics, "caller" | "policyVersion">,
       ): CharacterDailyMemoryRetrievalDiagnostics => ({

@@ -137,7 +137,6 @@ const source = (relativePath: string): string =>
 const historyRuntimeSource = source("packages/server/src/routes/generate/conversation-history-runtime.ts");
 const generateRouteSource = source("packages/server/src/routes/generate.routes.ts");
 const toolRuntimeSource = source("packages/server/src/services/generation/tool-resolution-runtime.ts");
-const briefingSource = source("packages/server/src/services/character-briefing.service.ts");
 const previewSource = source("packages/server/src/routes/character-daily-memories.routes.ts");
 const manifestSource = source(
   "packages/shared/src/features/function-calls/tools/search-character-daily-memories/manifest.ts",
@@ -175,8 +174,8 @@ assert.match(
 );
 assert.match(
   toolRuntimeSource,
-  /buildCharacterDailyMemoryConversationQuery[\s\S]*retrievalMessageCount[\s\S]*caller: "conversation"/u,
-  "Chat tool host must derive its query from configured visible messages and use the shared conversation caller",
+  /buildCharacterDailyMemoryConversationQuery[\s\S]*retrievalMessageCount[\s\S]*caller: "tools"/u,
+  "Chat tool host must derive its query from configured visible messages and use the shared tools caller",
 );
 assert.match(
   toolRuntimeSource,
@@ -187,11 +186,6 @@ assert.match(
   previewSource,
   /retrieval\.searchForCharacter\([\s\S]*caller: "preview"/u,
   "Preview must use the shared Character Daily Memory retrieval service",
-);
-assert.match(
-  briefingSource,
-  /searchCharacterDailyMemories[\s\S]*caller: "briefing"/u,
-  "Briefing must preserve its generated query and use the shared retrieval service",
 );
 assert.match(manifestSource, /properties:\s*\{\s*query:/u, "Daily Memory tool manifest must expose a query argument");
 assert.doesNotMatch(
