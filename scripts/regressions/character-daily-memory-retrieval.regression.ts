@@ -122,9 +122,9 @@ injectCharacterDailyMemoryRoleplayPromptBlock(roleplayPrompt, roleplayMemoryBloc
 assert.equal(roleplayPrompt[1]?.content, roleplayMemoryBlock, "Roleplay memory context must precede chat history");
 assert.equal(roleplayPrompt.filter((message) => message.content === roleplayMemoryBlock).length, 1);
 const multiCharacterMemoryBlock = buildCharacterDailyMemoryPromptBlock([
-  { id: "same", text: "Shared memory", characterName: "Nora Voss" },
-  { id: "same", text: "Duplicate memory", characterName: "Nora Voss" },
-  { id: "other", text: "Other memory", characterName: "Jace Voss" },
+  { id: "same", text: "Shared memory", characterName: "Nora Voss", date: "2026-09-22", importance: 5 },
+  { id: "same", text: "Duplicate memory", characterName: "Nora Voss", date: "2026-09-22", importance: 5 },
+  { id: "other", text: "Other memory", characterName: "Jace Voss", date: "2026-09-22", importance: 5 },
 ]);
 assert.match(multiCharacterMemoryBlock, /Character: Nora Voss/u);
 assert.match(multiCharacterMemoryBlock, /Character: Jace Voss/u);
