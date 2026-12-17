@@ -116,13 +116,15 @@ function venvCliPath() {
 
 function torchInstallArgs() {
   if (process.env.BACKGROUNDREMOVER_SKIP_TORCH === "1") return [];
+  // backgroundremover loads its legacy checkpoint with torch.load; PyTorch 2.6
+  // defaults to weights_only=true and cannot load that model.
   if (process.env.BACKGROUNDREMOVER_TORCH_INDEX_URL?.trim()) {
-    return ["install", "torch", "torchvision", "--index-url", process.env.BACKGROUNDREMOVER_TORCH_INDEX_URL.trim()];
+    return ["install", "torch<2.6", "torchvision<0.21", "--index-url", process.env.BACKGROUNDREMOVER_TORCH_INDEX_URL.trim()];
   }
   if (process.platform === "darwin") {
-    return ["install", "torch", "torchvision"];
+    return ["install", "torch<2.6", "torchvision<0.21"];
   }
-  return ["install", "torch", "torchvision", "--index-url", "https://download.pytorch.org/whl/cpu"];
+  return ["install", "torch<2.6", "torchvision<0.21", "--index-url", "https://download.pytorch.org/whl/cpu"];
 }
 
 function main() {

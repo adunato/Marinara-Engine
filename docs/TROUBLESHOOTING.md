@@ -278,6 +278,8 @@ Generated sprites normally use native transparency or a flat background that Mar
 pnpm backgroundremover:install
 ```
 
+The installer pins PyTorch below 2.6 because newer versions cannot load the remover's model. Run `pnpm backgroundremover:reinstall` to repair an older install.
+
 Then restart Marinara and click **Reapply Cleanup** in the sprite generation window. Marinara tries the built-in cleanup first and uses the AI model only when the border does not look uniform. If the install fails:
 
 - Confirm Python 3.9 to 3.11 is installed. Newer versions can force slow native builds.
