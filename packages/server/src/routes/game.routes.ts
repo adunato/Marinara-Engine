@@ -268,6 +268,7 @@ import {
   buildPartyRecruitCardPrompt,
 } from "../services/game/gm-prompts.js";
 import { buildPartySystemPrompt } from "../services/game/party-prompts.js";
+import { resolveExperienceGameSystems } from "../services/capability-packages/capability-game-systems.service.js";
 import { normalizeNextSessionCampaignPlan, normalizeNextSessionNpcs } from "../services/game/next-session-plan.js";
 import { normalizeCharacterLookupName } from "../services/game/name-normalization.js";
 import {
@@ -7581,6 +7582,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
           gmCharacterCard: gmCharacterCard || null,
           enableCustomWidgets: customHudWidgets.length > 0 ? false : setupConfig.enableCustomWidgets,
           customHudWidgets: customHudWidgets.length > 0 ? customHudWidgets : undefined,
+          experienceOwnsReputation: (await resolveExperienceGameSystems(meta)).reputation,
           lorebookContext: setupLorebookContext,
           rulesetWorldGuidance,
           worldKit: gameWorldKitFromMetadata(meta),
@@ -13603,6 +13605,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       }
     }
     let systemPrompt = buildPartySystemPrompt({
+      experienceOwnsReputation: (await resolveExperienceGameSystems(meta)).reputation,
       ttsEmotionIndicatorsEnabled: gameTtsEmotionIndicatorsEnabled(
         await createAppSettingsStorage(app.db).get(TTS_SETTINGS_KEY),
       ),

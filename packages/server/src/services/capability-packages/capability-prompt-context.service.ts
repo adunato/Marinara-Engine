@@ -24,12 +24,32 @@ export interface CapabilityPromptContextRequest {
   placedAgentTypes?: string[];
   /** The preset's section wrap format, so a contributor's block matches the prompt around it. */
   wrapFormat?: "xml" | "markdown" | "none";
+  /** The reply this turn writes (Capability API 1.838). Absent in a preview. */
+  turn?: CapabilityTurnReference;
+}
+
+/** Which reply a turn is writing, so package state can be read as it was before that reply. */
+export interface CapabilityTurnReference {
+  /** The same while one reply is being attempted, retries included; new once a reply is saved. */
+  replyKey: string;
+  /** The message being written again: its present version does not count. */
+  regenerateMessageId: string | null;
+  /** The message being continued: what it holds already counts. */
+  continueMessageId: string | null;
 }
 
 /** Built-in game systems an experience can declare it replaces. Open set — undeclared stays built-in. */
 export interface CapabilityProvidedGameSystems {
   /** The experience tracks items itself ⇒ drop the [inventory:] command and the PLAYER INVENTORY block. */
   inventory?: boolean;
+  /** Wording for checks the package's manifest says it decides (`gameSurface.provides.checks`, 1.838). It is
+   *  ignored for a package that does not own checks. */
+  checks?: {
+    /** How to ask for a check: takes the place of the Engine's dice instructions, in the cached prompt. */
+    instructions?: string;
+    /** What changes from turn to turn, such as current values: sent after the history. */
+    status?: string;
+  };
 }
 
 /** Rich form of a contribution, for a package that also replaces built-in systems. */
@@ -132,6 +152,13 @@ export async function collectCapabilityPromptContext(
         contribution.provides?.inventory === true
       ) {
         provides.inventory = true;
+      }
+      if (packageId === activeExperienceId && typeof contribution === "object" && contribution.provides?.checks) {
+        const { instructions, status } = contribution.provides.checks;
+        provides.checks = {
+          ...(typeof instructions === "string" && instructions.trim() ? { instructions: instructions.trim() } : {}),
+          ...(typeof status === "string" && status.trim() ? { status: status.trim() } : {}),
+        };
       }
     } catch (error) {
       // Non-fatal by design: a broken contributor costs its own context, not the player's turn.

@@ -179,10 +179,13 @@ try {
         );
       }
       assert.deepEqual(
-        calls[0],
-        calls[1],
+        { ...calls[0], turn: undefined },
+        { ...calls[1], turn: undefined },
         "Preview and generation supply the same chat, mode, character, persona and placement context",
       );
+      assert.equal(calls[0]?.turn, undefined, "A preview writes no reply");
+      if (mode === "game")
+        assert.match(calls[1]?.turn?.replyKey ?? "", /^\S+:after:/, "A real Game turn says which reply it writes");
       if (positioned)
         for (const text of [previewText, received]) {
           assert.ok(

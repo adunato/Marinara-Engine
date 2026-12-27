@@ -14,7 +14,7 @@ import { currentRoomGeneration } from "../multiplayer/generation-policy.js";
 
 import { logger } from "../../lib/logger.js";
 import { createToolArgumentsValidator, type ToolArgumentsValidator } from "../tools/tool-arguments-validator.js";
-import { withDeadline } from "./capability-prompt-context.service.js";
+import { withDeadline, type CapabilityTurnReference } from "./capability-prompt-context.service.js";
 
 /** What the model is told it may call, and what happens when it does. */
 export interface CapabilityToolRegistration {
@@ -38,6 +38,8 @@ export interface CapabilityToolCall {
   chatId: string;
   packageId: string;
   toolName: string;
+  /** The reply being written (Capability API 1.838); absent outside a main reply. */
+  turn?: CapabilityTurnReference;
 }
 
 interface Registered extends CapabilityToolRegistration {
@@ -185,6 +187,7 @@ export async function executeCapabilityTool(
   name: string,
   args: Record<string, unknown>,
   chatId: string,
+  turn?: CapabilityTurnReference,
 ): Promise<unknown> {
   if (currentRoomGeneration()) return { error: "Package tools are not available in shared rooms." };
   const tool = byQualifiedName.get(name);
@@ -198,6 +201,7 @@ export async function executeCapabilityTool(
         chatId,
         packageId: tool.packageId,
         toolName: tool.name,
+        ...(turn ? { turn } : {}),
       }),
       `Capability tool ${name}`,
       HANDLER_TIMEOUT_MS,

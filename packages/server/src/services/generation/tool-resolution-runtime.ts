@@ -125,6 +125,8 @@ export type ResolveGenerationToolsArgs = {
    */
   autoAttachToolNames?: readonly string[];
   nativeToolsAvailable?: boolean;
+  /** Built-in tools this turn never offers, whatever the chat's own tool list says. */
+  withheldToolNames?: readonly string[];
   getLorebookSourceMessageRefs?: (agent: ResolvedAgent) => SourceMessageRef[];
   lorebookEmbeddingOptions?: LorebookEmbeddingOptions;
 };
@@ -1333,7 +1335,7 @@ export async function resolveGenerationTools(args: ResolveGenerationToolsArgs): 
     chatMetadata: args.chatMetadata,
     nativeToolsAvailable: available,
   });
-  return resolveToolRuntime(args, {
+  const resolved = await resolveToolRuntime(args, {
     enableChatTools,
     autoAttachToolNames: available
       ? [
@@ -1348,4 +1350,13 @@ export async function resolveGenerationTools(args: ResolveGenerationToolsArgs): 
     preloadSpotifyPlayback: true,
     restoreSpotifyAgentDefaultTools: true,
   });
+  if (!args.withheldToolNames?.length) return resolved;
+  const withheld = new Set(args.withheldToolNames);
+  const toolDefs = resolved.toolDefs?.filter((tool) => !withheld.has(tool.function.name));
+  return {
+    ...resolved,
+    toolDefs,
+    toolsAttached: resolved.enableChatTools || (toolDefs?.length ?? 0) > 0,
+    chatResolvedToolNames: new Set([...resolved.chatResolvedToolNames].filter((name) => !withheld.has(name))),
+  };
 }

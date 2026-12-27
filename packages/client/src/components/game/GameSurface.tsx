@@ -2535,6 +2535,16 @@ function GameSurfaceComponent({
   const experienceOwnsGame =
     (experienceSurfaceActive && experienceDrawsOwnView) ||
     (gameExperienceId !== null && installedCapabilityPackagesPending);
+  /** Built-in screen parts an Experience hides: all of them once it draws its own view, but for those its
+   *  manifest keeps (`gameSurface.keepOnScreen`, 1.838). Until the manifest is known, none is kept. */
+  const experienceKeepsOnScreen = experienceSurfacePackage?.manifest.contributions?.gameSurface?.keepOnScreen;
+  const experienceHidesMap = experienceOwnsGame && !experienceKeepsOnScreen?.includes("map");
+  const experienceHidesParty = experienceOwnsGame && !experienceKeepsOnScreen?.includes("party");
+  const experienceHidesWidgets = experienceOwnsGame && !experienceKeepsOnScreen?.includes("widgets");
+  const experienceHidesClocks = experienceOwnsGame && !experienceKeepsOnScreen?.includes("clocks");
+  /** The Experience decides checks (`gameSurface.provides.checks`, 1.838), so nothing here rolls story dice. */
+  const experienceDecidesChecks =
+    experienceSurfacePackage?.manifest.contributions?.gameSurface?.provides?.checks !== undefined;
   // A game made without a world may be given one from the journal (worldgen W12), written for its own
   // setting with its own connection; never one an Experience decides, nor one made as Classic Game Mode.
   const canMakeWorld =
@@ -5463,6 +5473,7 @@ function GameSurfaceComponent({
             (isEngineRollableSkillCheckTag(sc) &&
             !sc.reason &&
             !poolModeActive &&
+            !experienceDecidesChecks &&
             !sc.push &&
             (sc.dc !== undefined || !!sc.difficulty)
               ? (
@@ -9359,7 +9370,7 @@ function GameSurfaceComponent({
   // Read as the Engine reads it, so a map that does not read is no map and never hides the scene.
   const dungeonMapOpen = useMemo(() => gameDungeonMapFromMetadata(chatMeta) !== null, [chatMeta]);
   const dungeonShown =
-    dungeonMapOpen && chatMeta.gameDungeonView !== "scene" && !experienceOwnsGame && !combatUiActive && !replayActive;
+    dungeonMapOpen && chatMeta.gameDungeonView !== "scene" && !experienceHidesMap && !combatUiActive && !replayActive;
   // The view switches live in Game controls; on a phone its sheet covers the new view, so a switch closes it.
   const handleToggleDungeonView = useCallback(() => {
     updateChatMetadata.mutate({ id: activeChatId, gameDungeonView: dungeonShown ? "scene" : "map" });
@@ -9369,7 +9380,7 @@ function GameSurfaceComponent({
     !dungeonShown &&
     (gameWorld !== null || gameWorldPending) &&
     chatMeta.gameWorldView !== "scene" &&
-    !experienceOwnsGame &&
+    !experienceHidesMap &&
     !combatUiActive &&
     !replayActive;
   // The town the party is in (worldgen W8b) is the overworld's other side: entered from it, left to it.
@@ -14105,7 +14116,7 @@ function GameSurfaceComponent({
                       // The package draws its own header and party bar, so the built-in ones would collide.
                       // Gated on ownership rather than the mount, so they do not flash while the package
                       // is still being resolved.
-                      experienceOwnsGame && "hidden",
+                      experienceHidesMap && "hidden",
                     )}
                   >
                     {/* Desktop: inline minimap */}
@@ -14290,7 +14301,7 @@ function GameSurfaceComponent({
                     // Mobile widget slot — rendered inside GameNarration to sit above the narration box
                     const mobileWidgetSlot =
                       !combatUiActive &&
-                      !experienceOwnsGame &&
+                      !experienceHidesWidgets &&
                       hudWidgets.length > 0 &&
                       !(compactHudWidgets && choicesVisible) ? (
                         <div
@@ -14311,7 +14322,7 @@ function GameSurfaceComponent({
                     // win would unmount the anchor its menu is portaled into.
                     const choicesSlot =
                       activeChoices && narrationDone && !activeExperienceChrome?.providesChoices ? (
-                        compactHudWidgets && !combatUiActive && !experienceOwnsGame && hudWidgets.length > 0 ? (
+                        compactHudWidgets && !combatUiActive && !experienceHidesWidgets && hudWidgets.length > 0 ? (
                           <div
                             data-component="GameSurface.MobileChoiceStage"
                             className={cn(
@@ -14668,7 +14679,7 @@ function GameSurfaceComponent({
                               activeExperienceChrome?.providesPlayerInput ? undefined : (
                                 <GameInput
                                   onSend={handleSendGameTurn}
-                                  onRollDice={handleRollDice}
+                                  onRollDice={experienceDecidesChecks ? undefined : handleRollDice}
                                   hasPartyMembers={partyMembers.length > 0}
                                   pendingMoveLabel={pendingMapMove?.label ?? null}
                                   onClearPendingMove={() => setPendingMapMove(null)}
@@ -14773,7 +14784,7 @@ function GameSurfaceComponent({
                           activeExperienceChrome?.providesPlayerInput ? undefined : (
                             <GameInput
                               onSend={handleSendGameTurn}
-                              onRollDice={handleRollDice}
+                              onRollDice={experienceDecidesChecks ? undefined : handleRollDice}
                               hasPartyMembers={partyMembers.length > 0}
                               pendingMoveLabel={pendingMapMove?.label ?? null}
                               onClearPendingMove={() => setPendingMapMove(null)}
@@ -14983,7 +14994,7 @@ function GameSurfaceComponent({
                 )}
 
                 {/* The story's clocks (Capability API 1.342): small dials the player watches fill. */}
-                {!replayActive && !combatUiActive && !experienceOwnsGame && storyClocks.length > 0 && (
+                {!replayActive && !combatUiActive && !experienceHidesClocks && storyClocks.length > 0 && (
                   <div className="pointer-events-none absolute left-3 top-14 z-30 max-w-[70%]">
                     <StoryClockStrip clocks={storyClocks} />
                   </div>
@@ -14993,7 +15004,7 @@ function GameSurfaceComponent({
                 {/* Hidden while the package owns the game — it draws its own HUD. */}
                 {!replayActive &&
                   !combatUiActive &&
-                  !experienceOwnsGame &&
+                  !experienceHidesWidgets &&
                   hudWidgets.length > 0 &&
                   !compactHudWidgets && (
                     <>
@@ -15225,7 +15236,7 @@ function GameSurfaceComponent({
           onApplied={handleJsonRepairApplied}
         />
 
-        {!introCinematicActive && !replayActive && !experienceOwnsGame && !boardFightOnScreen && (
+        {!introCinematicActive && !replayActive && !experienceHidesMap && !boardFightOnScreen && (
           <MobileMapButton
             chatId={activeChatId}
             map={viewedMap}
@@ -15248,7 +15259,7 @@ function GameSurfaceComponent({
           />
         )}
 
-        {!introCinematicActive && !replayActive && !experienceOwnsGame && !boardFightOnScreen && (
+        {!introCinematicActive && !replayActive && !experienceHidesParty && !boardFightOnScreen && (
           <GamePartyBar
             key={activeChatId}
             partyMembers={partyMembers}

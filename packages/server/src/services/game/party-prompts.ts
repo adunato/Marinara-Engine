@@ -18,6 +18,8 @@ export interface PartyPromptContext {
   /** Available sprite expressions per character */
   characterSprites?: CharacterSpriteInfo[];
   ttsEmotionIndicatorsEnabled?: boolean;
+  /** An Experience tracks bonds itself, so the party writes no reputation tag. */
+  experienceOwnsReputation?: boolean;
 }
 
 /** Build the system prompt for the Party Player agent. */
@@ -110,7 +112,11 @@ export function buildPartySystemPrompt(ctx: PartyPromptContext): string {
     `- In dialogue: party members can interject, support, or disagree with the player`,
     `- In travel/rest: focus on character bonding, camp activities, healing, planning`,
     `- In [action] lines describing something happening to or around the player, address the player as "you" (second person). Example: "He gestures vaguely at your entire being."`,
-    `- When a conversation meaningfully shifts a party member's bond with the player (positively or negatively), append: [reputation: npc="Name" action="description"]`,
+    ...(ctx.experienceOwnsReputation
+      ? []
+      : [
+          `- When a conversation meaningfully shifts a party member's bond with the player (positively or negatively), append: [reputation: npc="Name" action="description"]`,
+        ]),
     ``,
     `Current game state: ${ctx.gameActiveState}`,
     `</party_rules>`,

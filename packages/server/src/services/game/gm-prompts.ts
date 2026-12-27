@@ -445,7 +445,7 @@ function buildMapStateLines(map: GameMap, playerMoved?: boolean, turnNumber?: nu
   return lines;
 }
 
-function buildTrackedNpcLines(npcs: GameNpc[]): string[] {
+function buildTrackedNpcLines(npcs: GameNpc[], showReputation = true): string[] {
   const sorted = [...npcs].sort((left, right) => Math.abs(right.reputation) - Math.abs(left.reputation));
 
   // People who share a name are told apart by what they are, and by id for the tags that name them.
@@ -456,7 +456,7 @@ function buildTrackedNpcLines(npcs: GameNpc[]): string[] {
     const who = [npc.role, shared ? npc.description : "", shared ? `id ${npc.worldId ?? npc.id}` : ""].filter(Boolean);
     const parts = [
       `- ${npc.name}${who.length ? ` (${who.join("; ")})` : ""} @ ${npc.location || "unknown"}`,
-      `rep ${npc.reputation}`,
+      ...(showReputation ? [`rep ${npc.reputation}`] : []),
     ];
     if (npc.notes.length > 0) {
       parts.push(npc.notes.slice(0, 2).join("; "));
@@ -854,7 +854,10 @@ export function buildGmSceneState(
     | "turnNumber"
     | "npcs"
     | "tacticalBattlefieldContext"
-  >,
+  > & {
+    /** An Experience tracks how people regard each other, so the Engine's own score is not shown. */
+    experienceOwnsReputation?: boolean;
+  },
 ): string {
   const npcs = normalizePromptNpcs(ctx.npcs);
   const sections: string[] = [];
@@ -913,7 +916,11 @@ export function buildGmSceneState(
 
   // ── NPCs ──
   if (npcs.length > 0) {
-    sections.push(`<tracked_npcs>`, ...buildTrackedNpcLines(npcs), `</tracked_npcs>`);
+    sections.push(
+      `<tracked_npcs>`,
+      ...buildTrackedNpcLines(npcs, ctx.experienceOwnsReputation !== true),
+      `</tracked_npcs>`,
+    );
   }
 
   if (ctx.tacticalBattlefieldContext) {
@@ -1972,7 +1979,13 @@ export function buildGmFormatReminder(
     rulesetSheetBlocks?: string[];
     rulesetClocks?: RulesetClocks;
     /** Built-in systems an installed experience replaces with its own. Undeclared systems stay built-in. */
-    experienceProvidedSystems?: { inventory?: boolean };
+    experienceProvidedSystems?: {
+      inventory?: boolean;
+      reputation?: boolean;
+      /** Set when the experience decides checks: no built-in dice text is rendered at all, with or
+       *  without the wording it supplied for this turn. */
+      checks?: { tool: string; instructions?: string; status?: string };
+    };
     /** Rendered COMMANDS lines for the verbs an installed experience declares (#5798). They belong
      *  in this reminder rather than in the system message because the reminder is what the engine
      *  parses back out of the turn, and because the game system message is rebuilt wholesale by
@@ -2089,6 +2102,8 @@ export function buildGmFormatReminder(
   // An experience that tracks items itself owns the whole loop, so asking the GM for [inventory:] here
   // would only produce commands nothing consumes.
   const experienceOwnsInventory = ctx.experienceProvidedSystems?.inventory === true;
+  // Checks decided by an experience leave every built-in way to roll out of the prompt.
+  const experienceChecks = ctx.experienceProvidedSystems?.checks;
   // A nicknamed item is shown with its own name too, which is how the Game Master can also name it.
   // A fake is named as the party sees it, with the truth beside it for the Game Master alone.
   const inventoryName = (item: { name?: unknown; ownName?: unknown; truly?: unknown } | undefined) => {
@@ -2291,7 +2306,7 @@ export function buildGmFormatReminder(
       ...(splitTurn ? [`Output only your out-of-character answer to the player, not VN scene text.`] : []),
     );
   }
-  if (splitTurn && ctx.playerDiceRollSubmitted) {
+  if (splitTurn && ctx.playerDiceRollSubmitted && !experienceChecks) {
     lines.push(
       ``,
       `THIS TURN:`,
@@ -2325,6 +2340,9 @@ export function buildGmFormatReminder(
   // The engine supplies numbers before the GM writes outcome narration.
   if (!S) {
     // The turn part names a thrown die under THIS TURN above.
+  } else if (experienceChecks) {
+    if (experienceChecks.instructions) lines.push(experienceChecks.instructions);
+    if (gentle) lines.push(...GENTLE_GM_TURN_RULES.slice(1));
   } else if (ctx.ruleset) {
     lines.push(
       renderRulesetSkillCheckLine(
@@ -2347,7 +2365,7 @@ export function buildGmFormatReminder(
       }`,
     );
   }
-  if (S)
+  if (S && !experienceChecks)
     lines.push(
       `- [dice: 3d8+2] - request any NdM roll with an optional flat modifier, even without a tools API. The engine rolls it, capped at 100 dice and 1000 sides per die. Never write the numbers yourself. Name who rolls with who="Name", as in [dice: 1d8+4 who="${partyNames[0] ?? "Name"}"], so the player sees whose roll it is.${
         oneRequestDice
@@ -2468,7 +2486,11 @@ export function buildGmFormatReminder(
           ]
         : []),
       `- [state: exploration|dialogue|combat|travel_rest] - only on actual mode transitions. If you're planning to use [state: combat], this one ALWAYS has to be at the end of the turn, as it initiates a new combat generation and UI.`,
-      `- [reputation: npc="Name" action="helped"] - when an NPC's tracked stance changes because of what happened. When two tracked people share a name, add the one you mean: id="..." as listed.`,
+      ...(ctx.experienceProvidedSystems?.reputation
+        ? []
+        : [
+            `- [reputation: npc="Name" action="helped"] - when an NPC's tracked stance changes because of what happened. When two tracked people share a name, add the one you mean: id="..." as listed.`,
+          ]),
       `- [party_change: character="Exact Character Name" change="add|remove"] - only when someone truly joins or leaves the party. Use remove when a party member dies, permanently departs, or is no longer traveling with the player.`,
       ...(ctx.mrpg
         ? [
@@ -2497,7 +2519,9 @@ export function buildGmFormatReminder(
   // itself, so the whole block is replaced by the case-by-case rule: which form to write is
   // a fact about the sentence the GM is about to write, which only the GM knows, so the
   // choice is made here rather than by the engine.
-  if (!S) {
+  if (experienceChecks) {
+    // The experience's own instructions stand in for the whole block.
+  } else if (!S) {
     // The DICE block holds for the whole game; only the sighted pool's values change.
     const dicePoolBlock = normalizePromptText(ctx.dicePoolBlock);
     if (oneRequestDice && ctx.dicePoolMode === true && dicePoolBlock) lines.push(``, dicePoolBlock);
@@ -2708,6 +2732,7 @@ export function buildGmFormatReminder(
   }
   if (T && ctx.whereYouAre) lines.push(``, ctx.whereYouAre);
   if (T && ctx.storyNow) lines.push(``, `STORY:`, ctx.storyNow);
+  if (T && experienceChecks?.status) lines.push(``, experienceChecks.status);
   if (T && ctx.market) lines.push(``, ctx.market);
   // The map's and its places' names come from the story and from world makers: set apart as data.
   if (T && ctx.dungeonMap) {
@@ -2734,7 +2759,7 @@ export function buildGmFormatReminder(
     // What the system prompt teaches, said once more where the model starts writing.
     lines.push(
       ``,
-      `REMINDER: write by the <output_format> rules in the system prompt: narration beats, [Name] [main|side|whisper:Target|thought] [expression]: lines, commands as [tag: params] wherever state changes, a check tag for every uncertain attempt, and never an invented roll.`,
+      `REMINDER: write by the <output_format> rules in the system prompt: narration beats, [Name] [main|side|whisper:Target|thought] [expression]: lines, commands as [tag: params] wherever state changes, ${experienceChecks ? `the ${experienceChecks.tool} tool before the outcome of every uncertain attempt` : `a check tag for every uncertain attempt`}, and never an invented roll.`,
       `Write the next turn now.`,
     );
     return lines.join("\n");
@@ -2786,6 +2811,8 @@ export interface SetupPromptContext {
   gmCharacterCard?: string | null;
   /** Enable custom HUD widgets in the game blueprint */
   enableCustomWidgets?: boolean;
+  /** An Experience tracks relationships itself, so no widget is designed for them. */
+  experienceOwnsReputation?: boolean;
   /** User-selected HUD widgets that should be used instead of model-designed setup widgets. */
   customHudWidgets?: HudWidget[];
   /** Selected constant lorebook canon to bake into world generation */
@@ -2981,8 +3008,15 @@ export function buildSetupPrompt(ctx: SetupPromptContext = {}): string {
           `If you design a list widget, treat it as a compact rotating list with a hard cap of 5 entries. Choose items worth surfacing right now, and expect older entries to be swapped out as the situation changes.`,
           `Keep each list item concise and label-like when possible. Avoid long multi-clause sentences, because the same text may need to be referenced later for removal or swapping.`,
           ``,
-          `Design up to 4 widgets that fit the genre. IMPORTANT: Party member bonds/reputation MUST be a SINGLE stat_block widget with one stat per member (e.g. stats: [{name: "Nadia", value: 50}, {name: "Vlad", value: 30}]) — do NOT create separate widgets per party member. That single widget counts as 1 of 4.`,
-          `Romance = stat_block for bonds + mood gauge. Horror = sanity gauge + clue list. RPG = health/mana bars.`,
+          ...(ctx.experienceOwnsReputation
+            ? [
+                `Design up to 4 widgets that fit the genre. Bonds, reputation, affection and every other relationship value are handled separately: do NOT create widgets for them.`,
+                `Horror = sanity gauge + clue list. RPG = health/mana bars.`,
+              ]
+            : [
+                `Design up to 4 widgets that fit the genre. IMPORTANT: Party member bonds/reputation MUST be a SINGLE stat_block widget with one stat per member (e.g. stats: [{name: "Nadia", value: 50}, {name: "Vlad", value: 30}]) — do NOT create separate widgets per party member. That single widget counts as 1 of 4.`,
+                `Romance = stat_block for bonds + mood gauge. Horror = sanity gauge + clue list. RPG = health/mana bars.`,
+              ]),
           `Inventory is handled separately — do NOT create inventory widgets.`,
           `</blueprint_widget_types>`,
           ``,

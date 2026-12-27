@@ -15419,6 +15419,15 @@ export const capabilityPackageManager = {
     };
   },
 
+  /** The game systems an installed Experience replaces (Capability API 1.838), or null. Not gated on
+   *  readiness: a package whose code failed still owns them, so the built-in dice never return mid-game. */
+  async experienceProvidedSystems(
+    packageId: string,
+  ): Promise<NonNullable<NonNullable<CapabilityPackageManifest["contributions"]>["gameSurface"]>["provides"] | null> {
+    const installed = (await readRegistry()).packages.find((item) => item.id === packageId);
+    return installed?.manifest.contributions?.gameSurface?.provides ?? null;
+  },
+
   /** The verified bytes of a package's declared GM verb table (#5798), or null when this package has
    *  no verbs the Engine may act on. The whole gate chain lives here because
    *  `readVerifiedInstalledPackageFile` is module-private and this is the one narrow export the verb
