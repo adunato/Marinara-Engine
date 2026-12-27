@@ -94,6 +94,8 @@ try {
     install(status);
     assert.deepEqual(await systems.resolveExperienceGameSystems(game), owned, `${status} keeps ownership`);
   }
+  writeFileSync(join(packagesRoot, "installed.json"), "{ not json");
+  assert.deepEqual(await systems.resolveExperienceGameSystems(game), owned, "an unreadable list changes no game");
   const none = { packageId: null, checksTool: null, reputation: false };
   assert.deepEqual(await systems.resolveExperienceGameSystems({}), none, "another game keeps the Engine's systems");
   install("active", manifest({}, { provides: undefined, keepOnScreen: undefined }));
@@ -198,6 +200,7 @@ try {
   const reference = (extra: Record<string, unknown> = {}) =>
     systems.buildCapabilityTurnReference({ chatId: "c", lastMessageId: "m1", ...extra });
   assert.equal(reference().replyKey, reference().replyKey, "a retried reply keeps its key");
+  assert.notEqual(reference().attemptId, reference().attemptId, "and every attempt has its own id");
   assert.notEqual(reference().replyKey, reference({ regenerateMessageId: "m1" }).replyKey);
   const before = reference({ regenerateMessageId: "m1" }).replyKey;
   systems.noteExperienceReplySaved("c");

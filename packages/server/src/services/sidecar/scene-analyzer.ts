@@ -31,6 +31,8 @@ export interface SceneAnalyzerContext {
   activeWidgets: HudWidget[];
   /** Tracked NPCs for reputation changes. */
   trackedNpcs: GameNpc[];
+  /** The game's Experience tracks reputation (Capability API 1.838), so the analyzer is not asked about it. */
+  experienceOwnsReputation?: boolean;
   /** Character names in the scene (for expression mapping). */
   characterNames: string[];
   /** Current background tag. */
@@ -325,7 +327,9 @@ export function buildSceneAnalyzerUserPrompt(
       : [
           `2. AUDIO DIRECTION — Choose compact musicGenre/musicIntensity/locationKind hints. Do NOT choose music or ambient file tags; Marinara maps these hints to assets deterministically. Do NOT output spotifyTrack.`,
         ]),
-    `3. REPUTATION — If an NPC relationship shifted, note it. Otherwise empty array.`,
+    ...(ctx?.experienceOwnsReputation
+      ? []
+      : [`3. REPUTATION — If an NPC relationship shifted, note it. Otherwise empty array.`]),
     `4. PER-BEAT EFFECTS — Scan the provided narration beats using their original indices [0]-[${maxSegmentIndex}]. For each beat you can optionally add:`,
     `   - "sfx": ${
       generateSoundEffects
@@ -453,7 +457,7 @@ export function buildSceneAnalyzerUserPrompt(
           `  "spotifyTrack": ${spotifyOptions.length > 0 ? `null OR "<one Spotify URI from SPOTIFY TRACK OPTIONS>"` : "null"},`,
         ]
       : [`  "musicGenre": "<${musicGenreOptions}>",`, `  "musicIntensity": "<${musicIntensityOptions}>",`]),
-    `  "reputationChanges": ${reputationHint},`,
+    ...(ctx?.experienceOwnsReputation ? [] : [`  "reputationChanges": ${reputationHint},`]),
     `  "segmentEffects": [`,
     `    {`,
     segmentBody,

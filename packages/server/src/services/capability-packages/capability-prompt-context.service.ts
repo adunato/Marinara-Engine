@@ -32,6 +32,8 @@ export interface CapabilityPromptContextRequest {
 export interface CapabilityTurnReference {
   /** The same while one reply is being attempted, retries included; new once a reply is saved. */
   replyKey: string;
+  /** New for every attempt, so what a failed attempt asked for can be told from what this one did. */
+  attemptId: string;
   /** The message being written again: its present version does not count. */
   regenerateMessageId: string | null;
   /** The message being continued: what it holds already counts. */

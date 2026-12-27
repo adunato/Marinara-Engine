@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { CapabilityTurnReference } from "./capability-prompt-context.service.js";
 import { logger } from "../../lib/logger.js";
 import { currentRoomGeneration } from "../multiplayer/generation-policy.js";
@@ -20,6 +21,9 @@ export interface ExperienceCheckRecord {
 
 const ENGINE_OWNS_ALL: ExperienceGameSystems = Object.freeze({ packageId: null, checksTool: null, reputation: false });
 
+// What each Experience was last read to replace, for a turn on which the installed list cannot be read.
+const lastRead = new Map<string, ExperienceGameSystems>();
+
 /**
  * Read from the installed manifest, never from what the package's code last said, so a package that fails or is
  * slow cannot hand a running game back to the built-in dice. Uninstalling it does.
@@ -29,15 +33,18 @@ export async function resolveExperienceGameSystems(chatMeta: Record<string, unkn
   if (!packageId || currentRoomGeneration()) return ENGINE_OWNS_ALL;
   try {
     const provides = await capabilityPackageManager.experienceProvidedSystems(packageId);
-    if (!provides) return ENGINE_OWNS_ALL;
-    return {
-      packageId,
-      checksTool: provides.checks ? qualifyToolName(packageId, provides.checks.tool) : null,
-      reputation: provides.reputation === true,
-    };
+    const systems: ExperienceGameSystems = !provides
+      ? ENGINE_OWNS_ALL
+      : {
+          packageId,
+          checksTool: provides.checks ? qualifyToolName(packageId, provides.checks.tool) : null,
+          reputation: provides.reputation === true,
+        };
+    lastRead.set(packageId, systems);
+    return systems;
   } catch (error) {
     logger.error(error, "[capability/game-systems] Could not read what Experience %s replaces", packageId);
-    return ENGINE_OWNS_ALL;
+    return lastRead.get(packageId) ?? ENGINE_OWNS_ALL;
   }
 }
 
@@ -132,6 +139,7 @@ export function buildCapabilityTurnReference(input: {
       : `after:${input.lastMessageId ?? "start"}`;
   return {
     replyKey: `${input.chatId}:${target}:${savedReplies.get(input.chatId) ?? 0}`,
+    attemptId: randomUUID(),
     regenerateMessageId,
     continueMessageId,
   };

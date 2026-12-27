@@ -189,6 +189,10 @@ const loadCheckpoint = async (chatId: string, checkpointId: string) => {
     payload: { chatId, checkpointId },
   });
   assert.equal(res.statusCode, 200, `checkpoint load should succeed: ${res.statusCode} ${res.body}`);
+  // The restore marker says when the checkpoint was saved, for state worked out from the replies.
+  const marker = await chats.getMessage((JSON.parse(res.body) as { messageId: string }).messageId);
+  const saved = await checkpointSvc.getById(checkpointId, chatId);
+  assert.equal(readMetadata(marker!.extra).checkpointCreatedAt, saved!.createdAt);
 };
 
 const metadataOf = async (chatId: string) => readMetadata((await chats.getById(chatId))!.metadata);

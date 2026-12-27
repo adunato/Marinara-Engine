@@ -1939,7 +1939,8 @@ Each successful call of the checks tool is saved with the reply it was made for,
 `extra.experienceChecks` as `[{ tool, result }]`, in order. Every swipe keeps its own list, a continuation adds to it,
 and a branch copies it. State worked out from the results of the replies on screen therefore stays right when the
 player switches, regenerates or deletes a reply. A new session is a new chat with a copy of the metadata and none of
-the messages, so carry such state over yourself.
+the messages, so carry such state over yourself. Loading a checkpoint deletes no replies: it adds a system message with
+`extra.gameStateAnchor: "checkpoint_restore"` and `extra.checkpointCreatedAt`, the time to go back to.
 
 A result object may hold `details`, such as the calculation to show the player. They are saved with the rest and left
 out of what the model reads.
@@ -1950,6 +1951,8 @@ Package tool handlers, and prompt-context contributors in Game Mode, get an opti
 
 - `replyKey` stays the same while one reply is attempted, retries included, and changes once a reply is saved. Use it
   to give a repeated question in one reply the same answer.
+- `attemptId` is new for every attempt. A failed attempt's calls share the `replyKey` but not the `attemptId`, so what
+  they changed can be left out when the retry does not ask for it.
 - `regenerateMessageId` is the message being written again, or null. Its present version does not count.
 - `continueMessageId` is the message being continued, or null. What it holds already counts.
 

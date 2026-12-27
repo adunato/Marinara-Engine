@@ -2545,6 +2545,9 @@ function GameSurfaceComponent({
   /** The Experience decides checks (`gameSurface.provides.checks`, 1.838), so nothing here rolls story dice. */
   const experienceDecidesChecks =
     experienceSurfacePackage?.manifest.contributions?.gameSurface?.provides?.checks !== undefined;
+  /** It tracks reputation too (`gameSurface.provides.reputation`), so scene analysis is not asked about it. */
+  const experienceOwnsReputation =
+    experienceSurfacePackage?.manifest.contributions?.gameSurface?.provides?.reputation === true;
   // A game made without a world may be given one from the journal (worldgen W12), written for its own
   // setting with its own connection; never one an Experience decides, nor one made as Classic Game Mode.
   const canMakeWorld =
@@ -5683,6 +5686,7 @@ function GameSurfaceComponent({
       generateMusic: generateGameMusic,
       activeWidgets: hudWidgets,
       trackedNpcs: npcs,
+      experienceOwnsReputation,
       characterNames: sceneWrapCharacterNames,
       currentBackground: currentBackground,
       currentMusic: useGameAssetStore.getState().currentMusic,
@@ -6158,7 +6162,7 @@ function GameSurfaceComponent({
     if (result.timeOfDay) {
       _advanceTime.mutate({ chatId: activeChatId, action: result.timeOfDay });
     }
-    if (result.reputationChanges?.length) {
+    if (result.reputationChanges?.length && !experienceOwnsReputation) {
       const repActions = result.reputationChanges.map((rc) => ({
         npcId: rc.npcName,
         action: rc.action,
@@ -7343,6 +7347,7 @@ function GameSurfaceComponent({
       ),
       activeWidgets: hudWidgets,
       trackedNpcs: npcs,
+      experienceOwnsReputation,
       characterNames: sceneWrapCharacterNames,
       currentBackground: currentBackground,
       currentMusic: useGameAssetStore.getState().currentMusic,
@@ -12591,6 +12596,7 @@ function GameSurfaceComponent({
       generateMusic: generateGameMusic,
       activeWidgets: hudWidgets,
       trackedNpcs: npcs,
+      experienceOwnsReputation,
       characterNames: sceneWrapCharacterNames,
       currentBackground: currentBackground,
       currentMusic: useGameAssetStore.getState().currentMusic,
