@@ -5473,10 +5473,10 @@ function GameSurfaceComponent({
             sc.resolvedResult ??
             // A check the Engine settled as not attempted untrained is owed nothing, and one with no
             // difficulty (a push that found nothing to push, 1.826) has nothing to be rolled against.
-            (isEngineRollableSkillCheckTag(sc) &&
+            (!experienceDecidesChecks &&
+            isEngineRollableSkillCheckTag(sc) &&
             !sc.reason &&
             !poolModeActive &&
-            !experienceDecidesChecks &&
             !sc.push &&
             (sc.dc !== undefined || !!sc.difficulty)
               ? (
