@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -204,6 +205,51 @@ const refuse = async (
   );
   assert.equal(installed.id, "catalog-experience");
   assert.equal(installed.manifest.kind[0], "experience");
+}
+
+// ── An Experience that decides checks (1.838) needs code for it, so it comes as a package zip ──
+{
+  const AdmZip = createRequire(new URL("../../packages/server/package.json", import.meta.url))("adm-zip") as new () => {
+    addFile(name: string, data: Buffer): void;
+    toBuffer(): Buffer;
+  };
+  const files = [
+    { path: "agents.json", data: Buffer.from("[]") },
+    { path: "client.js", data: Buffer.from("export {};") },
+    { path: "server.mjs", data: Buffer.from("export function activate() {}") },
+  ];
+  const zipped = (gameSurface: Record<string, unknown>) => {
+    const manifest = capabilityPackageManifestSchema.parse({
+      schemaVersion: 2,
+      id: "checks-experience",
+      name: "Checks Experience",
+      version: "1.0.0",
+      description: "",
+      capabilityApi: { major: 1, minor: 838 },
+      builtAgainst: { engineVersion: "2.5.3", engineCommit: "0".repeat(40) },
+      engine: { min: "2.3.0", maxExclusive: "4.0.0" },
+      kind: ["agent"],
+      entrypoints: { agents: "agents.json", client: "client.js", server: "server.mjs" },
+      contributions: { slots: ["game-surface"], gameSurface },
+      files: files.map((file) => ({ path: file.path, sha256: sha256(file.data), bytes: file.data.length })),
+      permissions: ["tools", "ui"],
+      restartRequired: true,
+    });
+    const zip = new AdmZip();
+    zip.addFile("manifest.json", Buffer.from(JSON.stringify(manifest)));
+    for (const file of files) zip.addFile(file.path, file.data);
+    const bytes = zip.toBuffer();
+    return { entry: entryFor(manifest, `${ARTIFACTS}/checks-experience-1.0.0.zip`, bytes), bytes };
+  };
+  const plain = zipped({ setup: {} });
+  await refuse(plain.entry, plain.bytes, /is an Experience packaged as a zip/, "One that decides nothing", false);
+  const owner = zipped({ provides: { checks: { tool: "check" } } });
+  const changed = Buffer.from(owner.bytes);
+  changed[changed.length - 1] ^= 1;
+  await refuse(owner.entry, changed, /checksum does not match/, "A changed zip");
+  const installed = await installCatalogPackageForTests(owner.entry, async () => owner.bytes);
+  assert.equal(installed.id, "checks-experience");
+  assert.equal(installed.status, "restart-required");
 }
 
 console.log("catalog-package-files: ok");

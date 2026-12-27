@@ -14285,7 +14285,10 @@ export function findPendingCapabilityPackageUpdates(
     }));
 }
 
-/** An Experience owns the Game surface. Since 1.373 one comes only as an Experience file, never a package zip. */
+/**
+ * An Experience owns the Game surface. Since 1.373 one comes only as an Experience file, never a package zip,
+ * except one that decides checks (see `needsCodeForChecks`).
+ */
 function isCatalogExperience(entry: CapabilityCatalogPackage) {
   return (
     entry.manifest.kind.includes("experience") || (entry.manifest.contributions?.slots ?? []).includes("game-surface")
@@ -14537,6 +14540,12 @@ function isInstallableCatalogExperience(entry: CapabilityCatalogPackage) {
   return entry.manifest.kind.includes("experience") && isExperienceFileArtifact(entry);
 }
 
+/** An Experience that decides checks (1.838) does it with its own tool. An Experience file holds no code, so this
+ *  one comes as a package zip and is checked like every other package with code. */
+function needsCodeForChecks({ manifest }: CapabilityCatalogPackage) {
+  return !manifest.kind.includes("experience") && manifest.contributions?.gameSurface?.provides?.checks !== undefined;
+}
+
 async function installCatalogPackage(
   entry: CapabilityCatalogPackage,
   activateDuringStartup = false,
@@ -14568,7 +14577,7 @@ async function installCatalogPackage(
     );
   }
 
-  if (isCatalogExperience(entry) && !isInstallableCatalogExperience(entry)) {
+  if (isCatalogExperience(entry) && !isInstallableCatalogExperience(entry) && !needsCodeForChecks(entry)) {
     throw new Error(
       `${manifest.name} is an Experience packaged as a zip. Experiences install only from an ${EXPERIENCE_FILE_EXTENSION} file.`,
     );
@@ -14588,7 +14597,7 @@ async function installCatalogPackage(
   if (archive.byteLength !== artifact.bytes) throw new Error("Downloaded package size does not match the catalog");
   const digest = createHash("sha256").update(archive).digest("hex");
   if (digest !== artifact.sha256) throw new Error("Downloaded package checksum does not match the catalog");
-  if (isCatalogExperience(entry)) {
+  if (isInstallableCatalogExperience(entry)) {
     // The same reader, checks and sanitizing as an Experience file a player imports, held to the catalog's manifest.
     const installed = await installExperienceFile(
       (async function* () {
@@ -15948,7 +15957,7 @@ export const capabilityPackageManager = {
     const installedById = new Map((await this.installed()).map((item) => [item.id, item]));
     for (const entry of catalog.packages) {
       if (installedById.get(entry.manifest.id)?.version === entry.manifest.version) continue;
-      // Experiences are the player's choice per game, and a zip one is never accepted.
+      // Experiences are the player's choice per game.
       if (isCatalogExperience(entry)) continue;
       // A ruleset still published as a zip is refused, and must not stop the rest from installing.
       if (entry.manifest.kind.includes("ruleset") && !isRulesetFileArtifact(entry)) continue;
