@@ -771,6 +771,18 @@ import {
 } from "./generate/conversation-presence-runtime.js";
 import { resolveProfessorMariPromptContext } from "./generate/professor-mari-prompt-context.js";
 import { injectCapabilityContexts } from "../services/generation/capability-prompt-runtime.js";
+import type { CapabilityTurnReference } from "../services/capability-packages/capability-prompt-context.service.js";
+import {
+  buildCapabilityTurnReference,
+  hasOutcomeFork,
+  noteExperienceReplySaved,
+  splitExperienceCheckResult,
+  resolveExperienceGameSystems,
+  withheldGameTools,
+  stripReplacedSystemTags,
+  type ExperienceCheckRecord,
+  type ExperienceGameSystems,
+} from "../services/capability-packages/capability-game-systems.service.js";
 import {
   executeGmVerbCalls,
   parseAndStripGmVerbCalls,
@@ -3405,6 +3417,8 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
       // The pinned ruleset follows the same rule: the resolution the reminder was rendered with is
       // the one the turn's sheet commands are checked against. Undefined until a game turn resolves it.
       let turnGameRuleset: ResolvedGameRuleset | null | undefined;
+      let gameSystems: ExperienceGameSystems = { packageId: null, checksTool: null, reputation: false };
+      let capabilityTurn: CapabilityTurnReference | undefined;
       // A ruleset game with no persona plays its first character card as the player (as the sheet, the
       // fight and the inventory window do), so that card's own bag is the player's.
       let gameStandIn: string | undefined;
@@ -5503,7 +5517,20 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
         // Resolved here, above the GM format reminder, because the reminder has to describe the
         // tool exactly when the turn offers it. Both facts below are read twice: once by the
         // reminder, once by the tool resolution far below, and they must be the same answer.
-        const oneRequestDiceTurn = chatMode === "game" && !input.impersonate && isOneRequestDiceEnabled(chatMeta);
+        // An Experience may decide checks and reputation itself (Capability API 1.838): then no built-in dice are
+        // taught, offered or rolled in its game.
+        gameSystems =
+          chatMode === "game"
+            ? await resolveExperienceGameSystems(chatMeta)
+            : { packageId: null, checksTool: null, reputation: false };
+        capabilityTurn = buildCapabilityTurnReference({
+          chatId: input.chatId,
+          lastMessageId: allChatMessages.at(-1)?.id ?? null,
+          regenerateMessageId: input.regenerateMessageId,
+          continueMessageId: input.continueMessageId,
+        });
+        const oneRequestDiceTurn =
+          chatMode === "game" && !gameSystems.checksTool && !input.impersonate && isOneRequestDiceEnabled(chatMeta);
         // ── One-request dice: the sighted pool sub-option (#6215) ──
         // Off by default, and only ever read while the switch above is on. The session is
         // loaded once for the whole turn and shared by the prompt block and both readers,
@@ -5540,6 +5567,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
         const gameDiceToolAutoAttached =
           !input.impersonate &&
           !oneRequestDiceTurn &&
+          !gameSystems.checksTool &&
           (chatMode === "game" || (chatMode === "roleplay" && isRoleplayCommandEnabled(chatMeta, "roll")));
         const gameToolConnectionId =
           chatMode === "game" && !input.impersonate && typeof chatMeta.gameGmToolConnectionId === "string"
@@ -5549,16 +5577,18 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
         // turn below when it does not, so any turn that reaches the model has its answer. With
         // no such connection the narrator's own decides, exactly as the tool resolution reads it.
         const nativeToolsAvailableForTurn = gameToolConnectionId ? true : supportsNativeToolCalls(conn.provider);
-        const rollDiceToolAttached = isChatToolResolved("roll_dice", {
-          enableChatTools: resolveChatToolsEnabled({
-            requestBody: input as Record<string, unknown>,
-            chatMetadata: chatMeta,
-            nativeToolsAvailable: nativeToolsAvailableForTurn,
-          }),
-          activeToolIds: readChatActiveToolIds(chatMeta),
-          autoAttachToolNames:
-            gameDiceToolAutoAttached && nativeToolsAvailableForTurn ? GAME_MODE_AUTO_ATTACH_TOOL_NAMES : [],
-        });
+        const rollDiceToolAttached =
+          !gameSystems.checksTool &&
+          isChatToolResolved("roll_dice", {
+            enableChatTools: resolveChatToolsEnabled({
+              requestBody: input as Record<string, unknown>,
+              chatMetadata: chatMeta,
+              nativeToolsAvailable: nativeToolsAvailableForTurn,
+            }),
+            activeToolIds: readChatActiveToolIds(chatMeta),
+            autoAttachToolNames:
+              gameDiceToolAutoAttached && nativeToolsAvailableForTurn ? GAME_MODE_AUTO_ATTACH_TOOL_NAMES : [],
+          });
 
         let addressMode: "party" | "gm" | undefined;
         // The d20 faces the player's own message threw for this turn: the only die the Game Master
@@ -5700,6 +5730,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
               personaId,
               placedAgentTypes: [...runtimeAgentSectionTypes],
               wrapFormat,
+              turn: capabilityTurn,
             },
             app.db,
             runtimeAgentSectionTokens,
@@ -6054,7 +6085,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
               }
             : undefined;
           const gmReminderArgs: Parameters<typeof buildGmFormatReminder>[0] = {
-            sceneState: buildGmSceneState(gmCtx),
+            sceneState: buildGmSceneState({ ...gmCtx, experienceOwnsReputation: gameSystems.reputation }),
             // A Claude model that thinks natively is not asked for a written <think> plan (#9092).
             ...(claudeThinksNatively ? { thinksNatively: true } : {}),
             ttsEmotionIndicatorsEnabled: gameTtsEmotionIndicatorsEnabled(await appSettings.get(TTS_SETTINGS_KEY)),
@@ -6148,7 +6179,13 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
             chatMeta.multiplayer
               ? { mrpgRoom: roomMrpgRoster(chatMeta as Record<string, unknown>) }
               : {}),
-            experienceProvidedSystems: capabilityPromptContext.provides,
+            experienceProvidedSystems: {
+              inventory: capabilityPromptContext.provides.inventory,
+              reputation: gameSystems.reputation,
+              checks: gameSystems.checksTool
+                ? { ...capabilityPromptContext.provides.checks, tool: gameSystems.checksTool }
+                : undefined,
+            },
             // A package that declares GM verbs gets one COMMANDS line each. No package declares a
             // table today, so this renders nothing and the reminder is byte-identical.
             //
@@ -7810,6 +7847,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
           // One-request dice withdraws this default (#6215): see
           // `gameDiceToolAutoAttached` above, which the format reminder reads from too.
           autoAttachToolNames: gameDiceToolAutoAttached ? GAME_MODE_AUTO_ATTACH_TOOL_NAMES : [],
+          withheldToolNames: await withheldGameTools(gameSystems),
         });
         const eligiblePipelineAgents: typeof pipelineAgents = [];
         for (const agent of pipelineAgents) {
@@ -9865,6 +9903,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
           let geminiResponseParts: unknown[] | null = null;
           // Each generation attempt owns its rolls; swipes never inherit this list.
           const toolDiceRollResults: DiceRollResult[] = [];
+          const experienceChecks: ExperienceCheckRecord[] = [];
           let chatCompletionsReasoning: Record<string, unknown> | null = null;
           const rememberChatCompletionsReasoning = (metadata: Record<string, unknown>) => {
             chatCompletionsReasoning = readChatCompletionsReasoningMetadata(metadata) ?? metadata;
@@ -10126,9 +10165,10 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
                 logPrompt: logPromptSentToModel,
                 recordLongTermMemoryPrompt: recordAcceptedLongTermMemoryPrompt,
                 recordUsage: recordRequestUsage,
-                executeTools: (calls) =>
-                  executeToolCalls(calls, {
+                executeTools: async (calls) => {
+                  const results = await executeToolCalls(calls, {
                     ...baseToolExecutionContext,
+                    capabilityTurn,
                     ...(chatMode === "roleplay"
                       ? {
                           prepareDiceRoll: (args: Record<string, unknown>) =>
@@ -10155,7 +10195,14 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
                       speaksOnlyTargetCharacter && !input.impersonate
                         ? (targetCharId ?? input.forCharacterId ?? null)
                         : null,
-                  }),
+                  });
+                  return results.map((called) => {
+                    if (!called.success || called.name !== gameSystems.checksTool) return called;
+                    const { saved, shown } = splitExperienceCheckResult(called.result);
+                    if (!input.impersonate) experienceChecks.push({ tool: called.name, result: saved });
+                    return { ...called, result: shown };
+                  });
+                },
                 roleplayActivity,
                 roleplayInlinePrefixes,
                 toolDiceRollResults,
@@ -10567,6 +10614,27 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
           if (cleanedReply.trimmedEnding) sendSseEvent(reply, { type: "reply_trimmed" });
           const oocMessages = cleanedReply.oocMessages;
 
+          // ── Systems an Experience replaces (Capability API 1.838) ──
+          // Before any pass reads the reply: a built-in tag the narrator wrote from habit is dropped, never rolled.
+          if (chatMode === "game" && (gameSystems.checksTool || gameSystems.reputation)) {
+            if (gameSystems.checksTool && !input.impersonate && hasOutcomeFork(fullResponse)) {
+              logger.warn(
+                "[generate/game] Refused a reply with a success and a failure version in chat %s",
+                input.chatId,
+              );
+              sendSseEvent(reply, {
+                type: "error",
+                data: "The Game Master wrote both a success and a failure instead of using this game's checks. The reply was not saved. Try again.",
+              });
+              return null;
+            }
+            const stripped = stripReplacedSystemTags(fullResponse, gameSystems);
+            if (stripped !== fullResponse) {
+              fullResponse = stripped;
+              contentReplaced = true;
+            }
+          }
+
           // The outcome rewrite must see the commands it is asked to retain or reject.
           const gameDraftWithCommands = fullResponse;
 
@@ -10578,7 +10646,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
           // The wrapper never throws out: on an internal failure the turn is saved with a notice
           // and the affected tags are left sparse.
           const gameChanceSession =
-            chatMode === "game" && !input.impersonate && isOneRequestDiceEnabled(chatMeta)
+            chatMode === "game" && !gameSystems.checksTool && !input.impersonate && isOneRequestDiceEnabled(chatMeta)
               ? createGameTurnChanceSession({ db: app.db, chatId: input.chatId, playerD20s })
               : null;
           if (gameChanceSession) {
@@ -12301,6 +12369,13 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
                 gameDiceTurnNotice,
               );
               if (mergedDiceTurn || input.continueMessageId) extraUpdate.gameDiceTurn = mergedDiceTurn;
+              if (gameSystems.checksTool && !input.impersonate) {
+                const earlierChecks = Array.isArray(previousExtra.experienceChecks)
+                  ? previousExtra.experienceChecks
+                  : [];
+                extraUpdate.experienceChecks = [...earlierChecks, ...experienceChecks];
+                noteExperienceReplySaved(input.chatId);
+              }
             } else if (chatMode === "roleplay" && !input.impersonate) {
               // Roleplay results stay behind their command disclosure.
               extraUpdate.diceRollResult = null;

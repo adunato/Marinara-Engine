@@ -1877,6 +1877,88 @@ connection's cache time applies.
 
 Older Engines ignore the option, so a package can always pass it. Declare 1.815 when the package relies on it.
 
+### Capability API 1.838: replace the Game Master's checks and reputation
+
+A `game-surface` package can take over two built-in game systems for every game that uses it as its Experience:
+
+```json
+{
+  "capabilityApi": { "major": 1, "minor": 838 },
+  "permissions": ["prompt-context", "tools", "ui"],
+  "entrypoints": { "server": "server.mjs", "client": "client.js" },
+  "contributions": {
+    "slots": ["game-surface"],
+    "gameSurface": {
+      "provides": { "checks": { "tool": "check" }, "reputation": true },
+      "keepOnScreen": ["map", "party", "widgets", "clocks"]
+    }
+  }
+}
+```
+
+All fields are optional, and leaving them out changes nothing.
+
+- **`provides.checks`** names the package's own tool that decides checks, as passed to `api.registerTool` (without the
+  package prefix). In such a game the Engine leaves out every built-in dice instruction, never offers `roll_dice`,
+  never rolls, and hides the dice button beside the message box. A built-in dice tag the model writes anyway is
+  removed, and a reply that tells both a success and a failure is refused with an error, so the player can try again.
+  It needs the `tools` permission and a server entrypoint. Fights keep their own rules. Unlike other package tools,
+  this one is offered only in the package's own games.
+- **`provides.reputation`** stops the Engine asking for `[reputation:]` changes and showing the Game Master a
+  reputation score, and a new game is not given widgets for bonds.
+- **`keepOnScreen`** keeps the built-in parts named, which are otherwise hidden under a surface that draws its own
+  view.
+
+Ownership is read from the installed manifest, so the built-in dice do not come back in the middle of a game when the
+package is slow, fails or waits for a restart. They come back when the package is uninstalled. Shared rooms run no
+Experience.
+
+#### The wording
+
+The package says how to ask for a check from its prompt-context contributor:
+
+```ts
+api.registerPromptContext(async ({ chatId, chatMeta, turn }) => ({
+  text: "",
+  provides: {
+    checks: {
+      instructions: "- Before the outcome of an uncertain attempt, call my_package_check.",
+      status: await currentValues(chatId, turn),
+    },
+  },
+}));
+```
+
+`instructions` takes the place of the Engine's dice instructions in the part of the prompt that providers cache, so
+keep it the same for the whole game. Put what changes in `status`, which is sent after the history. Only the package
+recorded as the game's Experience is read.
+
+#### The saved results
+
+Each successful call of the checks tool is saved with the reply it was made for, in the message's
+`extra.experienceChecks` as `[{ tool, result }]`, in order. Every swipe keeps its own list, a continuation adds to it,
+and a branch copies it. State worked out from the results of the replies on screen therefore stays right when the
+player switches, regenerates or deletes a reply. A new session is a new chat with a copy of the metadata and none of
+the messages, so carry such state over yourself. Loading a checkpoint deletes no replies: it adds a system message with
+`extra.gameStateAnchor: "checkpoint_restore"` and `extra.checkpointCreatedAt`, the time to go back to.
+
+A result object may hold `details`, such as the calculation to show the player. They are saved with the rest and left
+out of what the model reads.
+
+#### Which reply a call is for
+
+Package tool handlers, and prompt-context contributors in Game Mode, get an optional `turn`:
+
+- `replyKey` stays the same while one reply is attempted, retries included, and changes once a reply is saved. Use it
+  to give a repeated question in one reply the same answer.
+- `attemptId` is new for every attempt. A failed attempt's calls share the `replyKey` but not the `attemptId`, so what
+  they changed can be left out when the retry does not ask for it.
+- `regenerateMessageId` is the message being written again, or null. Its present version does not count.
+- `continueMessageId` is the message being continued, or null. What it holds already counts.
+
+Not a soft seam: an older Engine refuses the manifest, so a package that uses these fields declares 1.838. `turn` is
+missing in a prompt preview and outside a main reply.
+
 ### Capability API 1.835: prepare voice clips ahead
 
 `services.tts.ttsService.prepareAudio(text, options?)` makes a line's clip into the shared audio cache without playing it. Call it with the same text and options a later `speak` or `speakSequence` will use: `cacheKey`, `cacheAliases`, `voice`, `speaker`, `tone` and `audioConnectionId`. That call then starts playing at once, with no second synthesis.

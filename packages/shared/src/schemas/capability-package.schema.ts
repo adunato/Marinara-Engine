@@ -282,6 +282,31 @@ const capabilityPackageManifestBaseSchema = z
               .regex(/^[a-z][a-z0-9-]*$/)
               .max(60)
               .optional(),
+            /** Built-in game systems this Experience replaces for the whole game (Capability API 1.838).
+             *  Read from the installed manifest, so ownership never depends on the package's code running;
+             *  the wording comes each turn from its prompt-context contributor (`provides.checks`). */
+            provides: z
+              .object({
+                /** The package decides checks and all story dice through this tool, named as registered. */
+                checks: z
+                  .object({
+                    tool: z
+                      .string()
+                      .regex(/^[a-z][a-z0-9_]*$/)
+                      .max(48),
+                  })
+                  .strict()
+                  .optional(),
+                /** The package tracks how people regard each other, so the Engine keeps no reputation. */
+                reputation: z.literal(true).optional(),
+              })
+              .strict()
+              .optional(),
+            /** Built-in screen parts that stay visible under a surface that draws its own view (1.838). */
+            keepOnScreen: z
+              .array(z.enum(["map", "party", "widgets", "clocks"]))
+              .max(4)
+              .optional(),
           })
           .strict()
           .optional(),
@@ -1651,7 +1676,11 @@ const capabilityPackageManifestBaseSchema = z
 // 1.837: how a ruleset sheet shows a skill's or save's rank (`sheet.rankDisplay`: its check value, its tier's
 //        name, dots, Roman numerals or its number). Not a soft seam: an Engine that cannot read it refuses the
 //        whole ruleset file. No permission.
-export const supportedCapabilityApi = Object.freeze({ major: 1, minor: 837 } as const);
+// 1.838: an Experience can replace the Game Master's checks and reputation for its whole game
+//        (`gameSurface.provides`), keep built-in screen parts (`gameSurface.keepOnScreen`), and its tools learn
+//        which reply they are called for (`turn`). Not a soft seam: an older Engine refuses the manifest keys.
+//        `provides.checks` needs the `tools` permission.
+export const supportedCapabilityApi = Object.freeze({ major: 1, minor: 838 } as const);
 
 const capabilityApiVersionSchema = z
   .object({
@@ -1825,6 +1854,24 @@ export const capabilityPackageManifestSchema = z
             message: `${path} is larger than an audio asset can be (16 MB)`,
           });
         }
+      }
+    }
+    const surface = manifest.contributions?.gameSurface;
+    if (surface?.provides || surface?.keepOnScreen) {
+      const issue = (path: Array<string | number>, message: string) =>
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["contributions", "gameSurface", ...path], message });
+      const api = manifest.schemaVersion === 2 ? manifest.capabilityApi : null;
+      if (!api || api.major !== 1 || api.minor < 838 || !manifest.contributions?.slots?.includes("game-surface")) {
+        issue(
+          [surface.provides ? "provides" : "keepOnScreen"],
+          "Replacing game systems requires the game-surface slot, schemaVersion 2 and capabilityApi 1.838 or newer",
+        );
+      }
+      if (surface.provides?.checks && (!manifest.permissions.includes("tools") || !manifest.entrypoints.server)) {
+        issue(
+          ["provides", "checks"],
+          "An Experience that decides checks needs a server entrypoint and the tools permission",
+        );
       }
     }
     const setup = manifest.contributions?.gameSurface?.setup;

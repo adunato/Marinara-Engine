@@ -6,6 +6,7 @@ import {
   SIDECAR_SCENE_ANALYSIS_NARRATION_BUDGET_CHARS,
 } from "../../../packages/shared/src/schemas/scene-analysis.schema.js";
 import {
+  buildSceneAnalyzerSystemPrompt,
   buildSceneAnalyzerUserPrompt,
   fitSceneAnalyzerNarrationBeats,
 } from "../../../packages/server/src/services/sidecar/scene-analyzer.js";
@@ -30,6 +31,16 @@ const sceneAnalysisContext = {
   currentWeather: null,
   currentTimeOfDay: null,
 };
+const analyzerPrompt = (experienceOwnsReputation?: boolean) => {
+  const { context } = sceneAnalysisRequestSchema.parse({
+    narration: "x",
+    context: { ...sceneAnalysisContext, experienceOwnsReputation },
+  });
+  const ctx = context as NonNullable<Parameters<typeof buildSceneAnalyzerUserPrompt>[2]>;
+  return `${buildSceneAnalyzerSystemPrompt(ctx)}\n${buildSceneAnalyzerUserPrompt("x", undefined, ctx)}`;
+};
+assert.match(analyzerPrompt(), /reputationChanges/u);
+assert.doesNotMatch(analyzerPrompt(true), /reputation/iu, "an Experience that tracks reputation is not doubled");
 const parsedSceneAnalysisRequest = sceneAnalysisRequestSchema.parse({
   narration: longSceneNarration,
   context: sceneAnalysisContext,

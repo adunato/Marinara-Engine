@@ -18,6 +18,7 @@ import {
   createToolArgumentsValidator,
   type ToolArgumentsValidator,
 } from "./tool-arguments-validator.js";
+import type { CapabilityTurnReference } from "../capability-packages/capability-prompt-context.service.js";
 import {
   executeCapabilityTool,
   isCapabilityTool,
@@ -268,6 +269,8 @@ const spotifyTrackIndexCache = new Map<string, SpotifyTrackIndexCacheEntry>();
 export interface ToolExecutionContext {
   /** The chat this call belongs to, so a package tool knows which world it is answering about. */
   chatId?: string;
+  /** The reply this call belongs to, passed on to package tools. */
+  capabilityTurn?: CapabilityTurnReference;
   /** Apply the active chat's character attributes before the shared dice service rolls. */
   prepareDiceRoll?: (args: Record<string, unknown>) => Record<string, unknown>;
   gameState?: Record<string, unknown>;
@@ -341,7 +344,12 @@ export async function executeToolCalls(
             throw new Error(`Invalid arguments for ${call.function.name}: ${validationError}`);
           }
           outcome = classifyToolExecution(
-            await executeCapabilityTool(call.function.name, parsedArguments, context?.chatId ?? ""),
+            await executeCapabilityTool(
+              call.function.name,
+              parsedArguments,
+              context?.chatId ?? "",
+              context?.capabilityTurn,
+            ),
           );
         } else {
           outcome = {

@@ -268,6 +268,7 @@ import {
   buildPartyRecruitCardPrompt,
 } from "../services/game/gm-prompts.js";
 import { buildPartySystemPrompt } from "../services/game/party-prompts.js";
+import { resolveExperienceGameSystems } from "../services/capability-packages/capability-game-systems.service.js";
 import { normalizeNextSessionCampaignPlan, normalizeNextSessionNpcs } from "../services/game/next-session-plan.js";
 import { normalizeCharacterLookupName } from "../services/game/name-normalization.js";
 import {
@@ -7581,6 +7582,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
           gmCharacterCard: gmCharacterCard || null,
           enableCustomWidgets: customHudWidgets.length > 0 ? false : setupConfig.enableCustomWidgets,
           customHudWidgets: customHudWidgets.length > 0 ? customHudWidgets : undefined,
+          experienceOwnsReputation: (await resolveExperienceGameSystems(meta)).reputation,
           lorebookContext: setupLorebookContext,
           rulesetWorldGuidance,
           worldKit: gameWorldKitFromMetadata(meta),
@@ -11382,6 +11384,10 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
 
     const meta = parseMeta(chat.metadata);
     const currentNpcs = (meta.gameNpcs as GameNpc[]) ?? [];
+    // An Experience that tracks reputation itself (Capability API 1.838) leaves the built-in scores alone.
+    if ((await resolveExperienceGameSystems(meta)).reputation) {
+      return { npcs: currentNpcs, changes: [], milestones: [] };
+    }
     const { npcs: updatedNpcs, changes, milestones } = processReputationActions(currentNpcs, actions);
 
     const hydratedMeta = await buildHydratedGameMeta(chatId, { ...meta, gameNpcs: updatedNpcs });
@@ -13603,6 +13609,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       }
     }
     let systemPrompt = buildPartySystemPrompt({
+      experienceOwnsReputation: (await resolveExperienceGameSystems(meta)).reputation,
       ttsEmotionIndicatorsEnabled: gameTtsEmotionIndicatorsEnabled(
         await createAppSettingsStorage(app.db).get(TTS_SETTINGS_KEY),
       ),
@@ -13669,7 +13676,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
 
     // Extract and apply reputation tags from party response
     const repActions = readReputationTags(raw).map((tag) => ({ npcId: tag.id ?? tag.npcName, action: tag.action }));
-    if (repActions.length > 0) {
+    if (repActions.length > 0 && !(await resolveExperienceGameSystems(meta)).reputation) {
       try {
         const currentNpcs = (meta.gameNpcs as GameNpc[]) ?? [];
         const { npcs: updatedNpcs } = processReputationActions(currentNpcs, repActions);
@@ -13830,6 +13837,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
     const sessionNumber = currentGameSessionNumber(meta);
     const sceneCtx = {
       ...(input.context as unknown as SceneAnalyzerContext),
+      experienceOwnsReputation: (await resolveExperienceGameSystems(meta)).reputation,
       turnNumber: approxTurnNumber,
       canGenerateBackgrounds: enableAutoBackgroundGen && !!imgConnId,
       canGenerateIllustrations:
@@ -16610,6 +16618,8 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       extra: {
         gameStateAnchor: "checkpoint_restore",
         checkpointId: cp.id,
+        // When it was saved: state worked out from the replies goes back to what it was then.
+        checkpointCreatedAt: cp.createdAt,
       },
     });
     if (!restoreMsg) throw new Error("Failed to create restore message");

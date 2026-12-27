@@ -532,7 +532,7 @@ const toolRoundsSource = readFileSync(
 // still pass with the other deleted.
 assert.match(
   generateRouteSource,
-  /const gameDiceToolAutoAttached =\s*!input\.impersonate &&\s*!oneRequestDiceTurn &&\s*\(chatMode === "game" \|\| \(chatMode === "roleplay" && isRoleplayCommandEnabled\(chatMeta, "roll"\)\)\);/u,
+  /const gameDiceToolAutoAttached =\s*!input\.impersonate &&\s*!oneRequestDiceTurn &&\s*!gameSystems\.checksTool &&\s*\(chatMode === "game" \|\| \(chatMode === "roleplay" && isRoleplayCommandEnabled\(chatMeta, "roll"\)\)\);/u,
   "Game keeps automatic dice unless one-request dice withdraws the default; Roleplay requires its explicit roll opt-in, and impersonation gets neither",
 );
 assert.match(
@@ -542,7 +542,7 @@ assert.match(
 );
 assert.match(
   generateRouteSource,
-  /rollDiceToolAttached = isChatToolResolved\("roll_dice", \{/u,
+  /rollDiceToolAttached =\s*!gameSystems\.checksTool &&\s*isChatToolResolved\("roll_dice", \{/u,
   "the prompt's tool line is gated on the resolved tool set, not on the chat's tool filter",
 );
 assert.match(

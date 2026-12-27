@@ -35,7 +35,8 @@ interface GameInputProps {
     attachments?: Array<{ type: string; data: string }>,
     options?: { commitPendingMove?: boolean; pendingSpatialTransition?: PendingSpatialTransition },
   ) => Promise<boolean | void> | boolean | void;
-  onRollDice: (notation: string) => Promise<DiceRollResult | null>;
+  /** Absent in a game whose Experience decides checks: the player has no dice of their own to throw. */
+  onRollDice?: (notation: string) => Promise<DiceRollResult | null>;
   /** When true, allow "Talk to Party" in the address selector. */
   hasPartyMembers?: boolean;
   /** Pending staged destination from the map UI. */
@@ -274,7 +275,7 @@ export function GameInput({
     const pendingAttachments =
       attachments.length > 0 ? attachments.map((a) => ({ type: a.type, data: a.data })) : undefined;
 
-    if (queuedDice) {
+    if (queuedDice && onRollDice) {
       setRollingQueuedDice(true);
       let diceResult: DiceRollResult | null;
       try {
@@ -429,7 +430,7 @@ export function GameInput({
     [updateText],
   );
 
-  const riskyInterrupt = interruptMode === "risky";
+  const riskyInterrupt = interruptMode === "risky" && onRollDice !== undefined;
   const forceInterrupt = interruptMode === "force";
   const forceInterruptStyle = forceInterrupt
     ? {
@@ -469,7 +470,7 @@ export function GameInput({
       ) : null}
 
       {/* Dice picker */}
-      {showDice && (
+      {showDice && onRollDice && (
         <div
           data-chat-input-popup="dice"
           className={cn(
@@ -754,26 +755,28 @@ export function GameInput({
             {localizeUi("ui.game.gameinput.forceInterrupting")}
           </span>
         )}
-        <button
-          type="button"
-          onClick={() => setShowDice(!showDice)}
-          className={cn(
-            "shrink-0 rounded-lg p-1 transition-all active:scale-90 sm:p-1.5",
-            showDice
-              ? "bg-foreground/10 text-foreground/75 ring-1 ring-foreground/20 hover:bg-foreground/15"
-              : "text-foreground/40 hover:bg-foreground/10 hover:text-foreground/70",
-            riskyInterrupt &&
-              !queuedDice &&
-              "animate-pulse text-red-300 ring-1 ring-red-400/60 shadow-[0_0_12px_-2px_rgba(248,113,113,0.85)] hover:text-red-200",
-          )}
-          title={
-            riskyInterrupt && !queuedDice
-              ? localizeUi("ui.game.gameinput.rollDiceRecommendedForAnInterruptAttempt")
-              : localizeUi("ui.game.gameinput.rollDice")
-          }
-        >
-          <Dices size={18} />
-        </button>
+        {onRollDice && (
+          <button
+            type="button"
+            onClick={() => setShowDice(!showDice)}
+            className={cn(
+              "shrink-0 rounded-lg p-1 transition-all active:scale-90 sm:p-1.5",
+              showDice
+                ? "bg-foreground/10 text-foreground/75 ring-1 ring-foreground/20 hover:bg-foreground/15"
+                : "text-foreground/40 hover:bg-foreground/10 hover:text-foreground/70",
+              riskyInterrupt &&
+                !queuedDice &&
+                "animate-pulse text-red-300 ring-1 ring-red-400/60 shadow-[0_0_12px_-2px_rgba(248,113,113,0.85)] hover:text-red-200",
+            )}
+            title={
+              riskyInterrupt && !queuedDice
+                ? localizeUi("ui.game.gameinput.rollDiceRecommendedForAnInterruptAttempt")
+                : localizeUi("ui.game.gameinput.rollDice")
+            }
+          >
+            <Dices size={18} />
+          </button>
+        )}
 
         <div className="relative hidden sm:block">
           <button
