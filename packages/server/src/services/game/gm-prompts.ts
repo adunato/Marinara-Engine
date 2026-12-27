@@ -2888,6 +2888,7 @@ export function buildSetupPrompt(ctx: SetupPromptContext = {}): string {
       ? `Allowed partyArcs names: ${partyNames.join(", ")}`
       : `Allowed partyArcs names: none. Use an empty partyArcs array.`,
     `Hard rule: characterCards are only for the player persona and the starting party members selected by the user. Do NOT create characterCards for GM characters, love interests, antagonists, lorebook figures, factions, future recruits, or NPCs merely mentioned in preferences/canon. Put non-party people in startingNpcs instead.`,
+    `The supplied character card is the only authority on personality and speech. Do not add, change or contradict traits. Only the character's role and stake in this story may be new.`,
     `</character_card_scope>`,
   );
   if (ctx.lorebookContext?.trim()) {
@@ -3056,11 +3057,11 @@ export function buildSetupPrompt(ctx: SetupPromptContext = {}): string {
     `      "name": "Exact name from Allowed characterCards names only",`,
     `      "shortDescription": "One-sentence character summary for this game's context",`,
     `      "class": "Their class/role/archetype in this game (e.g. Rogue, Diplomat, Pyro Vision Holder)",`,
-    `      "abilities": ["1-2 abilities, each with a brief description"],`,
-    `      "strengths": ["1-2 strengths"],`,
-    `      "weaknesses": ["1-2 weaknesses"],`,
+    `      "abilities": ["1-2 practical skills stated in the card; never personality or humour"],`,
+    `      "strengths": ["1-2 strengths taken from the card"],`,
+    `      "weaknesses": ["1-2 weaknesses taken from the card"],`,
     `      "temperament": "${PARTY_TEMPERAMENT_ENUM}: how they go about a fight, read from their Description (see <temperament_rule>)",`,
-    `      "extra": { "voice": "brief speech style", "personalStake": "why this game matters to them", "temptation": "optional flaw/temptation", "key": "other compact context such as gender, title, affiliation, element, rank" }`,
+    `      "extra": { "voice": "the card's own description of how they speak, copied without changes", "personalStake": "why this game matters to them", "temptation": "optional: something in this story that tempts them; not a new personality flaw", "key": "other compact context such as gender, title, affiliation, element, rank" }`,
     `    }`,
     `  ],`,
     `  "artStylePrompt": "A concise image generation style prompt (20-30 words) describing the unified visual art style for ALL generated images in this game. Match the genre and tone.",`,
