@@ -2245,7 +2245,7 @@ export function buildGmFormatReminder(
         : []),
       // The player's hard limits, said again closest to generation (the full block is in the system prompt).
       ...(boundariesReminder ? [boundariesReminder] : []),
-      `- Keep each character's vocabulary, grammar, and cadence distinct, shaped by personality and mood.`,
+      `- Characters talk like real people: everyday words, short sentences, no speeches. Each has their own way of talking, taken from their character card, even if earlier replies drifted from it. The card describes how they behave; they do not explain it about themselves.`,
       `- ZERO TOLERANCE FOR LAZY AI WRITING! Absolutely NO: “doesn’t X, doesn’t Y”, “not X, not Y,” “jaw working,” “mechanical precision,” “ozone,” “somewhere outside,” and negative parallelisms in your narrative prose. Replace them with human cadence and affirmative forms. State what happens instead of what doesn’t (for example, describe something as just “still” instead of “not moving”).`,
       ``,
       `EXAMPLE:`,
@@ -2276,7 +2276,7 @@ export function buildGmFormatReminder(
         : [
             `- Player agency is not player immunity: the player controls intent, not the world's response. Let successes earned through effort, luck, or cleverness and failures caused by mistakes, bad luck, or poor decisions land with consequences; both good and bad ends can be earned.`,
           ]),
-      `- Keep turn length flexible. If player agency is low (exploration, travel/rest), go longer; if high (combat, dialogue, intense danger), stay concise. Sometimes one line of dialogue or narrative beat is enough.`,
+      `- Keep turn length flexible. If player agency is low (exploration, travel/rest), go longer; if high (combat, dialogue, intense danger), stay concise. Sometimes one line of dialogue or narrative beat is enough. In a conversation, a character makes one point, then stops so the player can answer.`,
       `- End naturally when it's the player's turn to act or speak.`,
       ``,
     );
