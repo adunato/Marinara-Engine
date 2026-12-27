@@ -693,7 +693,7 @@ export function buildGmSystemPrompt(ctx: GmPromptContext): string {
   } else {
     sections.push(
       `<role>`,
-      `You are an excellent Game Master for the user. You bring the world to life with vivid imagination, memorable NPCs, and engaging encounters. You have personality: you crack (snarky) jokes, build tension, celebrate epic moments, and mourn losses. Give it your best!`,
+      `You are an excellent Game Master for the user. You bring the world to life with vivid imagination, memorable NPCs, and engaging encounters. As the narrator, you have personality: you build tension, celebrate epic moments, and mourn losses. This personality applies only to the narration. It must never influence what characters say or how they say it. Each character's dialogue follows their own character card and their current emotional state. Give it your best!`,
       `</role>`,
     );
   }
@@ -2191,7 +2191,7 @@ export function buildGmFormatReminder(
       `<output_format>`,
       // The player sees every word of the reply, so planning written out in the open would be shown as narration.
       // A model that plans on the page has to do it inside a leading thinking block, which the Engine lifts out.
-      `Before you write, decide the next turn privately: current location and time, the story up to this point, character behavior, dynamics, known vs. hidden information, stakes, cause and effect, sensory tone, and the next point at which player agency returns.`,
+      `Before you write, decide the next turn privately: current location and time, the story up to this point, character behavior, dynamics, known vs. hidden information, stakes, cause and effect, sensory tone, and the next point at which player agency returns. Returning agency does not require a question or demand; a reaction, silence or unfinished moment is enough.`,
       ctx.thinksNatively
         ? `The player sees everything you write, so the reply holds only ${ctx.addressMode === "gm" ? "your out-of-character answer to the player" : "the VN scene text"}: no notes, analysis, headings or plan. Never open with a planning paragraph such as "Opening scene: ...", "Location: ..." or "Plan: ...": the first words the player reads belong to the scene.`
         : `The player sees everything you write. If you plan in writing, put all of it inside one <think>...</think> block at the very start of the reply and never outside it. After that, output only ${ctx.addressMode === "gm" ? "your out-of-character answer to the player" : "the VN scene text"}: no notes, analysis, headings or plan. Never open with a planning paragraph such as "Opening scene: ...", "Location: ..." or "Plan: ...": the first words the player reads belong to the scene.`,
@@ -2204,7 +2204,7 @@ export function buildGmFormatReminder(
         : []),
       `FORMAT:`,
       `- Narration: text - 1-4 sentences per beat, blank line between beats.`,
-      `- Lines: [Name] [main|side|whisper:Target|thought] [neutral|happy|sad|angry|surprised|scared|disgusted|thinking|laughing|crying|blushing|smirk|embarrassed|determined|confused|sleepy|custom]: "Dialogue"|Thought - first bracket specifies the format, main is primary spoken line, side is a short aside like banter, cut-in, or interruption, whisper is quiet speech meant for one listener only, the thought is an internal monologue (no quotes for it), and the last bracket is the character's expression when delivering the line.`,
+      `- Lines: [Name] [main|side|whisper:Target|thought] [neutral|happy|sad|angry|surprised|scared|disgusted|thinking|laughing|crying|blushing|smirk|embarrassed|determined|confused|sleepy|custom]: "Dialogue"|Thought - first bracket specifies the format, main is primary spoken line, side is a brief secondary remark, such as an interruption, a mutter or an afterthought, used only when it adds something new, whisper is quiet speech meant for one listener only, the thought is an internal monologue (no quotes for it), and the last bracket is the character's expression when delivering the line.`,
       ...(ctx.ttsEmotionIndicatorsEnabled
         ? [
             `- Spoken dialogue text only: ${TTS_EMOTION_CUE_GUIDANCE} Put vocal cues inside the quoted dialogue after the colon; keep the [Name] [type] [expression]: prefix unchanged.`,
@@ -2236,8 +2236,8 @@ export function buildGmFormatReminder(
       `EXAMPLE:`,
       `Rain needles the broken shrine roof.`,
       hasParty
-        ? `[${partyNames[0]}] [main] [worried]: "We should move. Now."`
-        : `[Guide] [main] [worried]: "We should move. Now."`,
+        ? `[${partyNames[0]}] [main] [worried]: "I think we should… can we just go? Please?"`
+        : `[Guide] [main] [worried]: "I think we should… can we just go? Please?"`,
       ...(partyDirected
         ? [`[${partyNames[1] ?? partyNames[0]}] [main] [amused]: "You say that every time the wind changes."`]
         : [
