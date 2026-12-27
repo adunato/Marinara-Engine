@@ -15428,6 +15428,14 @@ export const capabilityPackageManager = {
     return installed?.manifest.contributions?.gameSurface?.provides ?? null;
   },
 
+  /** The tool each installed Experience decides its own games' checks with (Capability API 1.838). */
+  async experienceChecksTools(): Promise<Array<{ packageId: string; tool: string }>> {
+    return (await readRegistry()).packages.flatMap(({ id, manifest }) => {
+      const tool = manifest.contributions?.gameSurface?.provides?.checks?.tool;
+      return tool ? [{ packageId: id, tool }] : [];
+    });
+  },
+
   /** The verified bytes of a package's declared GM verb table (#5798), or null when this package has
    *  no verbs the Engine may act on. The whole gate chain lives here because
    *  `readVerifiedInstalledPackageFile` is module-private and this is the one narrow export the verb

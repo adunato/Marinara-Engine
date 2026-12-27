@@ -41,6 +41,23 @@ export async function resolveExperienceGameSystems(chatMeta: Record<string, unkn
   }
 }
 
+/**
+ * Tools this chat must not be offered: the built-in dice when its Experience decides checks, and the tool any other
+ * Experience decides checks with, which means nothing outside that Experience's own games.
+ */
+export async function withheldGameTools(systems: ExperienceGameSystems): Promise<string[]> {
+  const withheld = systems.checksTool ? ["roll_dice"] : [];
+  try {
+    for (const { packageId, tool } of await capabilityPackageManager.experienceChecksTools()) {
+      const name = qualifyToolName(packageId, tool);
+      if (name !== systems.checksTool) withheld.push(name);
+    }
+  } catch (error) {
+    logger.error(error, "[capability/game-systems] Could not read which tools belong to other Experiences");
+  }
+  return withheld;
+}
+
 const CHECK_TAG = /\[\[roll:[^\]\n]*\]\]|\[\[roll:[^\]\n]*$|\[(?:dice|skill_check)\b[^\]\n]*\]/gimu;
 const REPUTATION_TAG = /\[reputation\b[^\]\n]*\]/giu;
 const FORK_TAG = /\[branch:[^\]\n]*\]|\[on (?:success|failure)\]/iu;

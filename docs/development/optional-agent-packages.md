@@ -1902,7 +1902,8 @@ All fields are optional, and leaving them out changes nothing.
   package prefix). In such a game the Engine leaves out every built-in dice instruction, never offers `roll_dice`,
   never rolls, and hides the dice button beside the message box. A built-in dice tag the model writes anyway is
   removed, and a reply that tells both a success and a failure is refused with an error, so the player can try again.
-  It needs the `tools` permission and a server entrypoint. Fights keep their own rules.
+  It needs the `tools` permission and a server entrypoint. Fights keep their own rules. Unlike other package tools,
+  this one is offered only in the package's own games.
 - **`provides.reputation`** stops the Engine asking for `[reputation:]` changes and showing the Game Master a
   reputation score, and a new game is not given widgets for bonds.
 - **`keepOnScreen`** keeps the built-in parts named, which are otherwise hidden under a surface that draws its own

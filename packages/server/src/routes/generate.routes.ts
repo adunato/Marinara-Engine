@@ -778,6 +778,7 @@ import {
   noteExperienceReplySaved,
   splitExperienceCheckResult,
   resolveExperienceGameSystems,
+  withheldGameTools,
   stripReplacedSystemTags,
   type ExperienceCheckRecord,
   type ExperienceGameSystems,
@@ -7846,7 +7847,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
           // One-request dice withdraws this default (#6215): see
           // `gameDiceToolAutoAttached` above, which the format reminder reads from too.
           autoAttachToolNames: gameDiceToolAutoAttached ? GAME_MODE_AUTO_ATTACH_TOOL_NAMES : [],
-          withheldToolNames: gameSystems.checksTool ? ["roll_dice"] : [],
+          withheldToolNames: await withheldGameTools(gameSystems),
         });
         const eligiblePipelineAgents: typeof pipelineAgents = [];
         for (const agent of pipelineAgents) {

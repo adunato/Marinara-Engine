@@ -227,6 +227,8 @@ try {
   const plain = await startGame({});
   await run(plain, [{ text: "The story continues." }]);
   assert.match(promptOf(sent[0]!), builtInDice);
+  const offered = sent[0]!.tools?.map((tool) => tool.function.name) ?? [];
+  assert.ok(!offered.includes("my_checks_check"), offered.join());
   assert.ok(!("experienceChecks" in ((await lastReply(plain))?.extra ?? {})));
   console.log("capability game systems turn regression passed");
 } finally {
