@@ -2888,7 +2888,7 @@ export function buildSetupPrompt(ctx: SetupPromptContext = {}): string {
       ? `Allowed partyArcs names: ${partyNames.join(", ")}`
       : `Allowed partyArcs names: none. Use an empty partyArcs array.`,
     `Hard rule: characterCards are only for the player persona and the starting party members selected by the user. Do NOT create characterCards for GM characters, love interests, antagonists, lorebook figures, factions, future recruits, or NPCs merely mentioned in preferences/canon. Put non-party people in startingNpcs instead.`,
-    `The supplied character card is the only authority on personality and speech. Do not add, change or contradict traits. Only the character's role and stake in this story may be new.`,
+    `The character card already covers each character's personality, speech, background and looks. Do not repeat or change any of it. Use characterCards for what is new in this story: their role, advantages, problems and goals.`,
     `</character_card_scope>`,
   );
   if (ctx.lorebookContext?.trim()) {
@@ -3055,13 +3055,13 @@ export function buildSetupPrompt(ctx: SetupPromptContext = {}): string {
     `  "characterCards": [`,
     `    {`,
     `      "name": "Exact name from Allowed characterCards names only",`,
-    `      "shortDescription": "One-sentence character summary for this game's context",`,
-    `      "class": "Their class/role/archetype in this game (e.g. Rogue, Diplomat, Pyro Vision Holder)",`,
-    `      "abilities": ["1-2 practical skills stated in the card; never personality or humour"],`,
-    `      "strengths": ["1-2 strengths taken from the card"],`,
-    `      "weaknesses": ["1-2 weaknesses taken from the card"],`,
+    `      "shortDescription": "One sentence on their situation as this story begins",`,
+    `      "class": "Their role in this story (e.g. Rogue, Diplomat, Pyro Vision Holder)",`,
+    `      "abilities": ["1-2 things their role or this world lets them do, each with a brief description"],`,
+    `      "strengths": ["1-2 advantages their position gives them here, such as allies, access, information or reputation; not character traits"],`,
+    `      "weaknesses": ["1-2 problems their position gives them here, such as obligations, rivals, limits or something to lose; not character flaws"],`,
     `      "temperament": "${PARTY_TEMPERAMENT_ENUM}: how they go about a fight, read from their Description (see <temperament_rule>)",`,
-    `      "extra": { "voice": "the card's own description of how they speak, copied without changes", "personalStake": "why this game matters to them", "temptation": "optional: something in this story that tempts them; not a new personality flaw", "key": "other compact context such as gender, title, affiliation, element, rank" }`,
+    `      "extra": { "voice": "how they address the player and others here, and any terms their role uses; not their tone or manner", "personalStake": "what they stand to gain or lose in this story", "temptation": "an offer or shortcut this story puts in front of them; not a flaw", "key": "their title, affiliation or rank here, and who they answer to" }`,
     `    }`,
     `  ],`,
     `  "artStylePrompt": "A concise image generation style prompt (20-30 words) describing the unified visual art style for ALL generated images in this game. Match the genre and tone.",`,
