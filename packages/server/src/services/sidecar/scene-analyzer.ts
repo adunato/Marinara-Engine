@@ -7,6 +7,7 @@
 // widgets, expressions, weather, etc.).
 // ──────────────────────────────────────────────
 
+import { ILLUSTRATION_MAIN_CHARACTER_RULES } from "../game/illustration-subject.js";
 import {
   LOCATION_KINDS,
   MUSIC_GENRES,
@@ -35,6 +36,8 @@ export interface SceneAnalyzerContext {
   experienceOwnsReputation?: boolean;
   /** Character names in the scene (for expression mapping). */
   characterNames: string[];
+  /** The player's own character, never the subject of an illustration. */
+  personaName?: string | null;
   /** Current background tag. */
   currentBackground: string | null;
   /** Current music tag. */
@@ -353,7 +356,9 @@ export function buildSceneAnalyzerUserPrompt(
     ...(canGenerateIllustrations
       ? [
           `${(ctx?.turnNumber ?? 1) > 1 ? (canGenerateBackgrounds ? "7" : "6") : canGenerateBackgrounds ? "6" : "5"}. RARE SPECIAL-SCENE CG BACKGROUND — You may request ONE generated VN CG illustration only for a major, story-defining moment: first kiss, duel climax, major revelation, sacrifice, council confrontation, boss entrance, or emotional peak. Do not request one for routine travel, normal dialogue, regular combat blows, room changes, shopping, exposition, or scenery.`,
-          `   The image must be from the player protagonist's POV, in the game's established art style${ctx?.artStylePrompt ? ` (${ctx.artStylePrompt})` : ""}. The protagonist should not be visible except hands/arms when the narration explicitly requires it.`,
+          `   The image must be from the player protagonist's POV, in the game's established art style${ctx?.artStylePrompt ? ` (${ctx.artStylePrompt})` : ""}. The protagonist is never visible, not even hands or arms.`,
+          `   "mainCharacter" is who the picture is about. ${ILLUSTRATION_MAIN_CHARACTER_RULES}${ctx?.personaName ? ` The player's own character is ${ctx.personaName}.` : ""}`,
+          `   With a mainCharacter, the image shows that character alone. With null, it shows only the place, objects, or aftermath, with no people.`,
         ]
       : []),
     ``,
@@ -387,12 +392,12 @@ export function buildSceneAnalyzerUserPrompt(
     `- Generated reusable background prompts must be world-grounded scenery. Include concrete place details and any provided setting era/genre context; exclude characters, UI, text, and modern objects unless the world context supports them.`,
     ...(canGenerateIllustrations
       ? [
-          `- Use "illustration" rarely. Most turns MUST keep it null. If you request it, the prompt must describe the exact illustrated moment, visible characters, player POV, mood, lighting, and composition.`,
+          `- Use "illustration" rarely. Most turns MUST keep it null. If you request it, the prompt must describe the exact illustrated moment, player POV, mood, lighting, and composition, and must mention no person other than mainCharacter.`,
           `- "illustration.title" should be a short concrete visual title that names what the picture is of, not just why it matters.`,
           ...(imagePromptInstructions
             ? [`- When writing "illustration.prompt", obey these user image instructions: ${imagePromptInstructions}`]
             : []),
-          `- "illustration.characters" should list only visible named characters in the image so their reference pictures can be attached.`,
+          `- "illustration.mainCharacter" must be one name written as in the narration, or null. Never list several.`,
         ]
       : canGenerateBackgrounds
         ? [
@@ -471,7 +476,7 @@ export function buildSceneAnalyzerUserPrompt(
       : []),
     ...(canGenerateIllustrations
       ? [
-          `,  "illustration": null OR {"segment":<0-${maxSegmentIndex}>,"title":"<short concrete visual title>","prompt":"<important CG image prompt from player POV>","characters":["<visible named character>"],"reason":"<why this is CG-worthy>","slug":"<short-safe-slug>"}`,
+          `,  "illustration": null OR {"segment":<0-${maxSegmentIndex}>,"title":"<short concrete visual title>","prompt":"<important CG image prompt from player POV>","mainCharacter":"<name>" OR null,"reason":"<why this is CG-worthy>","slug":"<short-safe-slug>"}`,
         ]
       : []),
     `}`,

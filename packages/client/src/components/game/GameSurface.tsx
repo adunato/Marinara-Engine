@@ -411,10 +411,10 @@ type GameAssetGenerationPayload = {
 
 type GameAssetGenerationPreview = {
   items: GameImagePromptReviewItem[];
-  resolvedIllustration?: {
-    prompt: string;
-    characters?: string[];
-  };
+  resolvedIllustration?: Pick<
+    import("@marinara-engine/shared").SceneIllustrationRequest,
+    "prompt" | "title" | "characters" | "subject"
+  >;
 };
 
 type GameSceneVideoPayload = {
@@ -5688,6 +5688,7 @@ function GameSurfaceComponent({
       trackedNpcs: npcs,
       experienceOwnsReputation,
       characterNames: sceneWrapCharacterNames,
+      personaName: personaInfo?.name ?? null,
       currentBackground: currentBackground,
       currentMusic: useGameAssetStore.getState().currentMusic,
       recentMusic: recentMusicHistoryRef.current,
@@ -6046,7 +6047,9 @@ function GameSurfaceComponent({
           payload.illustration = {
             ...payload.illustration,
             prompt: preview.resolvedIllustration.prompt,
+            title: preview.resolvedIllustration.title,
             characters: preview.resolvedIllustration.characters,
+            subject: preview.resolvedIllustration.subject,
           };
           payload.illustrationNarration = undefined;
         }
@@ -6561,12 +6564,6 @@ function GameSurfaceComponent({
     const location = gameSnapshot?.location ? `Location: ${gameSnapshot.location}` : null;
     const weather = gameSnapshot?.weather ? `Weather: ${gameSnapshot.weather}` : null;
     const time = (gameSnapshot?.time ?? metaTime) ? `Time: ${gameSnapshot?.time ?? metaTime}` : null;
-    const visibleCharacters = sceneWrapCharacterNames.slice(0, 6);
-    const trackedNpcNames = npcs
-      .map((npc) => (typeof npc.name === "string" ? npc.name.trim() : ""))
-      .filter(Boolean)
-      .slice(0, 6);
-    const characters = visibleCharacters.length > 0 ? visibleCharacters : trackedNpcNames;
     const prompt = [
       "Create a cinematic game scene illustration for the current moment.",
       `Narration: ${promptNarration}`,
@@ -6577,7 +6574,6 @@ function GameSurfaceComponent({
       setupConfig?.genre ? `Genre: ${String(setupConfig.genre)}` : null,
       setupConfig?.setting ? `Setting: ${String(setupConfig.setting)}` : null,
       chatMeta.gameWorldOverview ? `World: ${String(chatMeta.gameWorldOverview).slice(0, 300)}` : null,
-      characters.length > 0 ? `Visible characters: ${characters.join(", ")}` : null,
     ]
       .filter(Boolean)
       .join("\n")
@@ -6590,7 +6586,7 @@ function GameSurfaceComponent({
       illustration: {
         title: "Manual scene illustration",
         prompt,
-        characters,
+        subject: "choose",
         reason: "Manual Gallery Illustrate request",
         slug: slugBase || undefined,
       },
@@ -6631,9 +6627,7 @@ function GameSurfaceComponent({
     gameSnapshot?.weather,
     gameState,
     metaTime,
-    npcs,
     runGameAssetGeneration,
-    sceneWrapCharacterNames,
     localizeUi,
   ]);
 
@@ -7349,6 +7343,7 @@ function GameSurfaceComponent({
       trackedNpcs: npcs,
       experienceOwnsReputation,
       characterNames: sceneWrapCharacterNames,
+      personaName: personaInfo?.name ?? null,
       currentBackground: currentBackground,
       currentMusic: useGameAssetStore.getState().currentMusic,
       recentMusic: recentMusicHistoryRef.current,
@@ -7436,6 +7431,7 @@ function GameSurfaceComponent({
     isStreaming,
     metaTime,
     npcs,
+    personaInfo?.name,
     playSpotifySceneTrack,
     sceneAnalysis,
     sceneWrapCharacterNames,
@@ -10239,7 +10235,7 @@ function GameSurfaceComponent({
               latestAssistantMsgRef.current?.id === messageId && latestAssistantMsgRef.current.content
                 ? parseGmTags(latestAssistantMsgRef.current.content).cleanContent.trim()
                 : "";
-            const assetPayload = {
+            const assetPayload: GameAssetGenerationPayload = {
               chatId: activeChatId,
               backgroundTag:
                 shouldGenerateBossBackground && backgroundPrompt ? `boss fight: ${backgroundPrompt}` : undefined,
@@ -10249,10 +10245,7 @@ function GameSurfaceComponent({
                       prompt: illustrationPrompt,
                       reason: "Boss fight splash illustration",
                       slug: visuals?.slug || "boss-fight",
-                      characters: [
-                        ...combatants.party.map((member) => member.name),
-                        ...combatants.enemies.map((enemy) => enemy.name),
-                      ].slice(0, 6),
+                      subject: "choose",
                     }
                   : undefined,
               illustrationNarration: illustrationPrompt.length >= 40 && sourceNarration ? sourceNarration : undefined,
@@ -12598,6 +12591,7 @@ function GameSurfaceComponent({
       trackedNpcs: npcs,
       experienceOwnsReputation,
       characterNames: sceneWrapCharacterNames,
+      personaName: personaInfo?.name ?? null,
       currentBackground: currentBackground,
       currentMusic: useGameAssetStore.getState().currentMusic,
       recentMusic: recentMusicHistoryRef.current,
@@ -12641,6 +12635,7 @@ function GameSurfaceComponent({
       );
     }
   }, [
+    personaInfo?.name,
     assistantTurnCount,
     combatMusicTier,
     latestAssistantMsg,

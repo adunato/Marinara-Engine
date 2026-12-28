@@ -216,8 +216,16 @@ export interface SceneIllustrationRequest {
   title?: string;
   /** Image-generation prompt describing the important moment. */
   prompt: string;
-  /** Names of visible referenced characters, if known. */
+  /**
+   * Names of visible referenced characters, if known. A Game illustration shows one main character or nobody;
+   * Storyboard frames may name several.
+   */
   characters?: string[];
+  /**
+   * Game illustrations only. "choose": nobody has picked the main character yet, so the server does.
+   * "resolved": the server already picked and described them during prompt review.
+   */
+  subject?: "choose" | "resolved";
   /** Optional provider-ready prompts that keep named characters visually distinct. */
   characterPrompts?: SceneIllustrationCharacterPrompt[];
   /** Why this scene is important enough to spend an image generation. */

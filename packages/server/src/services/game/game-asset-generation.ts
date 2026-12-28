@@ -67,6 +67,7 @@ import {
 import type { ImageGenerationSize } from "../image/image-generation-settings.js";
 import { compileImagePrompt } from "../image/image-prompt-compiler.js";
 import { loadGameStoryboardImagePrompt } from "../image/game-storyboard-image-prompt.js";
+import { illustrationSubjectNegativePrompt, illustrationSubjectRule } from "./illustration-subject.js";
 import { SPATIAL_LOCATION_REFERENCE_PROMPT_LINE } from "../image/spatial-location-reference.js";
 import { writeFileAtomicSync } from "../../utils/atomic-write.js";
 
@@ -968,6 +969,11 @@ export interface SceneIllustrationGenRequest {
   reason?: string;
   characters?: string[];
   characterDescriptions?: string[];
+  /**
+   * Strict Game illustration: exactly this character, or nobody when null. Their picture is the first reference.
+   * Undefined for Storyboard frames, which may show several characters.
+   */
+  mainCharacter?: string | null;
   /** Ensure requested appearance notes survive a selected formatter that omits the appearance variable. */
   ensureCharacterAppearance?: boolean;
   slug?: string;
@@ -979,7 +985,7 @@ export interface SceneIllustrationGenRequest {
   /** Use the Game-specific provider prompt wrapper. False keeps the scene prompt direct while preserving optional appearance notes. */
   useGamePromptTemplate?: boolean;
   referenceImages?: string[];
-  /** The first attached reference image depicts the current Maps location. */
+  /** A reference image depicts the current Maps location: the first one, or the last when mainCharacter is set. */
   locationReferenceImageAttached?: boolean;
   /** Structured named-character prompts for providers with native multi-character controls. */
   characterPrompts?: SceneIllustrationCharacterPrompt[];
@@ -1170,9 +1176,11 @@ async function buildSceneIllustrationRawPrompt(req: SceneIllustrationGenRequest)
     finalVisibilityRuleLine,
     narrativePurposeLine: meaningfulNarrativePurpose ? `Narrative purpose: ${meaningfulNarrativePurpose}.` : "",
     charactersLine: req.characters?.length ? `Characters: ${req.characters.join(", ")}.` : "",
-    referenceHandlingLine: characterReferenceImagesAttached
-      ? "Reference handling: attached character reference images are available. Use them to match faces, hair, build, colors, and distinctive features for the referenced characters."
-      : "",
+    referenceHandlingLine: !characterReferenceImagesAttached
+      ? ""
+      : req.mainCharacter
+        ? `Reference handling: the first attached image is ${req.mainCharacter}. Match their face, hair, build, colors, and distinctive features.`
+        : "Reference handling: attached character reference images are available. Use them to match faces, hair, build, colors, and distinctive features for the referenced characters.",
     locationHandlingLine: req.locationReferenceImageAttached ? SPATIAL_LOCATION_REFERENCE_PROMPT_LINE : "",
     appearanceNotesBlock: buildSceneIllustrationAppearanceNotes(req.characterDescriptions),
     artDirectionLine: styleHint ? `Art direction: ${styleHint}.` : "",
@@ -1255,7 +1263,10 @@ export async function buildSceneIllustrationProviderPrompt(
       negativePrompt: req.negativePromptOverride?.trim() || "",
     };
   }
-  const sourcePrompt = await buildSceneIllustrationRawPrompt(req);
+  const subjectRule = req.mainCharacter === undefined ? "" : illustrationSubjectRule(req.mainCharacter);
+  const withSubjectRule = (prompt: string) =>
+    !subjectRule || prompt.includes(subjectRule) ? prompt : `${prompt}\n${subjectRule}`;
+  const sourcePrompt = withSubjectRule(await buildSceneIllustrationRawPrompt(req));
   const referenceImages = sceneIllustrationReferenceImagesForProvider(req);
   const useGamePromptTemplate = req.useGamePromptTemplate !== false;
   const rewritten = await maybeGenerateDynamicGameImagePrompt(req.dynamicPromptGenerator, {
@@ -1278,14 +1289,17 @@ export async function buildSceneIllustrationProviderPrompt(
           req.imagePromptInstructions ? `User image instructions: ${req.imagePromptInstructions}` : "",
           req.locationReferenceImageAttached ? SPATIAL_LOCATION_REFERENCE_PROMPT_LINE : "",
           referenceImages.length ? `Reference images attached: ${referenceImages.length}` : "",
+          subjectRule,
         ]
       : [],
   });
   return compileGameImagePrompt(
     rewritten ? { ...req, preserveFullSourcePrompt: true } : req,
     "illustration",
-    rewritten ?? sourcePrompt,
-    GAME_ILLUSTRATION_NEGATIVE_PROMPT,
+    rewritten ? withSubjectRule(rewritten) : sourcePrompt,
+    req.mainCharacter === undefined
+      ? GAME_ILLUSTRATION_NEGATIVE_PROMPT
+      : `${GAME_ILLUSTRATION_NEGATIVE_PROMPT}, ${illustrationSubjectNegativePrompt(req.mainCharacter)}`,
   );
 }
 

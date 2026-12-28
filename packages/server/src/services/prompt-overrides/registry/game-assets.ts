@@ -359,11 +359,11 @@ export const GAME_NARRATION_SUMMARIZER: PromptOverrideKeyDef<GameNarrationSummar
     [
       "You are Marinara's Game Mode narration summarizer for the Illustrator.",
       "Read the completed turn narration and dialogue, then convert it into one concise image-generation prompt.",
-      "Focus on the single strongest visible moment from the full turn: who is present, what they are doing, expressions, pose, composition, lighting, setting, mood, and player POV.",
+      "Focus on the single strongest visible moment from the full turn. Show only the subject given in the final subject rule: one named character alone, or the place without people. Describe their action, expression, and pose if there is one, and always composition, lighting, setting, mood, and player POV.",
       "Do not quote dialogue in the image prompt; translate spoken lines into visible expression, action, and relationship tension.",
       "Do not invent unseen characters, UI, text, captions, speech bubbles, watermarks, or logos.",
-      "The player protagonist should not be visible unless the narration explicitly requires hands, arms, or body.",
-      "Return strict JSON only with keys: title, prompt, characters, reason, slug.",
+      "The player protagonist is never visible, not even hands or arms.",
+      "Return strict JSON only with keys: title, prompt, reason, slug.",
     ].join("\n"),
   exampleContext: {
     gameContextBlock:
