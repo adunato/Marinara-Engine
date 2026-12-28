@@ -84,6 +84,39 @@ try {
   });
   assert.match(game.gmCtx.playerCard ?? "", /Example dialogue: Example Persona/);
   assert.match(game.gmCtx.playerCard ?? "", /Observe/);
+  // Each party member's example dialogue reaches the GM under their own name, never the player's.
+  const speakers = [];
+  for (const [name, line] of [
+    ["Ada", "ADA_SAMPLE"],
+    ["Bea", "BEA_SAMPLE"],
+  ] as const) {
+    const created = await storage.create(
+      characterDataSchema.parse({ name, mes_example: `<START>\n{{user}}: Hi.\n{{char}}: ${line}` }),
+    );
+    assert.ok(created);
+    speakers.push(created.id);
+  }
+  const silent = await storage.create(characterDataSchema.parse({ name: "Cy", description: "No samples." }));
+  assert.ok(silent);
+  const party = await injectGameGmPromptRuntime({
+    messages: [],
+    chatId: "dialogue-party",
+    chat: { personaId: saved.id },
+    chatMetadata: { gamePartyCharacterIds: [...speakers, silent.id] },
+    world: null,
+    characterIds: [],
+    chars: storage,
+    chats: { getById: async () => null, updateMetadata: async () => {} },
+    selectedGameStateSnapshotPromise: Promise.resolve(null),
+    mappedMessages: [],
+    personaName: identity!.name,
+    resolvePromptMacros: (value) => value,
+  });
+  const [ada, bea, cy] = party.gmCtx.partyCards ?? [];
+  assert.match(ada?.card ?? "", /How Ada talks[^\n]*\nSomeone: Hi\.\nAda: ADA_SAMPLE/);
+  assert.match(bea?.card ?? "", /How Bea talks[^\n]*\nSomeone: Hi\.\nBea: BEA_SAMPLE/);
+  assert.doesNotMatch(`${ada?.card}${bea?.card}`, /<START>|\{\{(?:user|char)\}\}/);
+  assert.doesNotMatch(cy?.card ?? "Cy missing: How Cy talks", /How Cy talks/);
   await storage.updatePersona(saved.id, {
     summary: "SUMMARY_METADATA_ONLY",
     mes_example: '{{user}}: "PEEK_DIALOGUE {{char}}."\n{{char}}: "Acknowledged."',
