@@ -28,6 +28,8 @@ export const sceneAnalysisContextSchema = z.object({
   /** The game's Experience tracks reputation, so the analyzer is not asked about it. */
   experienceOwnsReputation: z.boolean().optional(),
   characterNames: z.array(z.string().max(200)).max(100),
+  /** The player's own character, never the subject of an illustration. */
+  personaName: z.string().max(200).nullable().optional(),
   currentBackground: z.string().nullable(),
   currentMusic: z.string().nullable(),
   recentMusic: z.array(z.string().max(500)).max(20).optional().default([]),

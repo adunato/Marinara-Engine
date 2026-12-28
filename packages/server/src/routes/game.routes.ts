@@ -204,6 +204,16 @@ import { createGameWorldSnapshotsStorage } from "../services/storage/game-world-
 import { loadGameWorld, saveGameWorldSnapshot } from "../services/game/game-world.service.js";
 import { createConnectionsStorage } from "../services/storage/connections.storage.js";
 import { createCharactersStorage } from "../services/storage/characters.storage.js";
+import {
+  buildIllustrationSubjectChoiceMessages,
+  buildPlainIllustrationPrompt,
+  illustrationSubjectRule,
+  matchIllustrationCharacter,
+  orderIllustrationReferences,
+  parseIllustrationSubjectChoice,
+  plainIllustrationTitle,
+  type IllustrationCastMember,
+} from "../services/game/illustration-subject.js";
 import { buildFallbackGameCharacterCard } from "../services/game/game-party-cards.js";
 import { withCardTemperament } from "../services/game/party-temperament.service.js";
 import {
@@ -557,7 +567,11 @@ import {
   type GameDynamicImagePromptKind,
   type GameDynamicImagePromptRequest,
 } from "../services/game/game-asset-generation.js";
-import { readNovelAiPngSeed, saveImageToDisk } from "../services/image/image-generation.js";
+import {
+  imageConnectionReferencePictureLimit,
+  readNovelAiPngSeed,
+  saveImageToDisk,
+} from "../services/image/image-generation.js";
 import { resolveGalleryImagePath } from "../services/image/gallery-image-path.js";
 import {
   generateVideo,
@@ -669,6 +683,7 @@ import { notFound } from "../utils/not-found.js";
 // ──────────────────────────────────────────────
 
 const ILLUSTRATION_COOLDOWN_TURNS = 2;
+const MAX_ILLUSTRATION_PROMPT_CHARS = 5000;
 
 function currentGameSessionNumber(meta: Record<string, unknown>): number | null {
   return typeof meta.gameSessionNumber === "number" && Number.isFinite(meta.gameSessionNumber)
@@ -887,25 +902,6 @@ async function addCharacterRowIllustrationAssets(
   }
 }
 
-async function addCharacterRowsIllustrationAssets(
-  maps: IllustrationCharacterAssetMaps,
-  characters: Array<{ id: string; data: string; avatarPath?: string | null }>,
-  characterGallery: ReturnType<typeof createCharacterGalleryStorage>,
-  resolveAppearance?: IllustrationAppearanceResolver,
-  options: { includeReferenceImage?: boolean } = {},
-): Promise<void> {
-  let nextIndex = 0;
-  const runWorker = async () => {
-    while (nextIndex < characters.length) {
-      const character = characters[nextIndex++];
-      if (character)
-        await addCharacterRowIllustrationAssets(maps, character, characterGallery, resolveAppearance, options);
-    }
-  };
-  const workerCount = Math.min(GAME_ASSET_REFERENCE_LOOKUP_CONCURRENCY, characters.length);
-  await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
-}
-
 type IllustrationLibraryCharacterRow = { id: string; data: string; avatarPath?: string | null };
 
 function readCharacterRowName(character: IllustrationLibraryCharacterRow): string | null {
@@ -915,57 +911,6 @@ function readCharacterRowName(character: IllustrationLibraryCharacterRow): strin
   } catch {
     return null;
   }
-}
-
-/**
- * Library characters an illustration's character names could resolve to (#9673).
- *
- * The illustration lookups used to load every character in the library, reading each one's
- * reference picture as base64, so a big library pulled tens of GB into memory for one scene.
- * Only a character whose name the lookup would match for one of the requested names can end
- * up in the picture, so only those are worth loading. Matching runs through the same
- * `findCharAvatarFuzzy` the lookup uses, one character at a time, so the result for each name
- * is the same as with the whole library loaded (characters that match no name never affect it).
- */
-export function selectIllustrationCandidateCharacters<T extends IllustrationLibraryCharacterRow>(
-  characters: readonly T[],
-  requestedNames: readonly string[],
-): T[] {
-  const names = Array.from(new Set(requestedNames.map((name) => name.trim()).filter(Boolean)));
-  if (!names.length) return [];
-  const matches: T[] = [];
-  for (const character of characters) {
-    const characterName = readCharacterRowName(character);
-    if (!characterName) continue;
-    const probe = new Map<string, string>();
-    addNameLookupEntry(probe, characterName, character.id);
-    if (names.some((name) => findCharAvatarFuzzy(name, probe) === character.id)) matches.push(character);
-  }
-  return matches;
-}
-
-/**
- * Loads the library characters matching `requestedNames` into `maps`, skipping ones already
- * loaded (tracked in `loadedIds`) so a second call with the names after narration adds only
- * the new matches.
- */
-async function addRequestedCharacterIllustrationAssets(args: {
-  maps: IllustrationCharacterAssetMaps;
-  characters: readonly IllustrationLibraryCharacterRow[];
-  requestedNames: readonly string[];
-  loadedIds: Set<string>;
-  characterGallery: ReturnType<typeof createCharacterGalleryStorage>;
-  resolveAppearance?: IllustrationAppearanceResolver;
-  includeReferenceImage: boolean;
-}): Promise<number> {
-  const candidates = selectIllustrationCandidateCharacters(args.characters, args.requestedNames).filter(
-    (character) => !args.loadedIds.has(character.id),
-  );
-  for (const character of candidates) args.loadedIds.add(character.id);
-  await addCharacterRowsIllustrationAssets(args.maps, candidates, args.characterGallery, args.resolveAppearance, {
-    includeReferenceImage: args.includeReferenceImage,
-  });
-  return candidates.length;
 }
 
 export async function addPersonaIllustrationAssets(
@@ -1025,33 +970,6 @@ export async function addPersonaIllustrationAssets(
   const appearanceText = resolveAppearance ? await resolveAppearance(selectedAppearance ?? "") : selectedAppearance;
   if (appearanceText) addNameLookupEntry(maps.charDescriptionByName, name, appearanceText);
   return name;
-}
-
-/**
- * Loads the chat's selected persona into the illustration asset maps.
- *
- * #7053: the persona is a visible participant like any character, but both Game
- * illustration routes built their lookups from character rows only, so the
- * persona produced no appearance line at all — with or without an override.
- * Shared so `/generate-assets` and `/generate-assets/preview` cannot drift apart.
- */
-export async function addChatPersonaIllustrationAssets(args: {
-  maps: IllustrationCharacterAssetMaps;
-  characters: ReturnType<typeof createCharactersStorage>;
-  personaGallery: ReturnType<typeof createPersonaGalleryStorage>;
-  chat: { id?: string; personaId?: string | null } | null | undefined;
-  setupConfig: Record<string, unknown> | null | undefined;
-  resolveAppearance?: IllustrationAppearanceResolver;
-}): Promise<string | null> {
-  const personaId = args.chat?.personaId || readTrimmedString(args.setupConfig?.personaId);
-  if (!personaId) return null;
-  try {
-    const persona = await args.characters.getPersona(personaId, args.chat?.id);
-    return await addPersonaIllustrationAssets(args.maps, persona, args.personaGallery, args.resolveAppearance);
-  } catch {
-    // An unresolvable persona must not break illustration generation.
-    return null;
-  }
 }
 
 function getStoryboardLibraryCharacterIds(
@@ -1397,8 +1315,6 @@ function gameImagePromptReviewId(kind: "background" | "illustration" | "portrait
 type SummarizedIllustrationPrompt = {
   title?: string;
   prompt: string;
-  characters?: string[];
-  reason?: string;
   slug?: string;
 };
 
@@ -1421,21 +1337,11 @@ function cleanOptionalIllustrationString(value: unknown, maxLength: number): str
   return clean || undefined;
 }
 
-function sanitizeIllustrationCharacters(value: unknown, fallback?: string[]): string[] | undefined {
-  const raw = Array.isArray(value) ? value : fallback;
-  const characters = (raw ?? [])
-    .map((character) => (typeof character === "string" ? character.trim().replace(/\s+/g, " ") : ""))
-    .filter(Boolean);
-  return characters.length ? Array.from(new Set(characters)).slice(0, 6) : undefined;
-}
-
-function sanitizeSummarizedIllustrationPrompt(
-  raw: unknown,
-  fallback: SceneIllustrationRequest,
-): SummarizedIllustrationPrompt | null {
+function sanitizeSummarizedIllustrationPrompt(raw: unknown): SummarizedIllustrationPrompt | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
-  const prompt = cleanOptionalIllustrationString(record.prompt, 6500);
+  // The client sends a reviewed prompt back, so it must fit the request schema.
+  const prompt = cleanOptionalIllustrationString(record.prompt, MAX_ILLUSTRATION_PROMPT_CHARS);
   if (!prompt || prompt.length < 40) return null;
 
   const slug = cleanOptionalIllustrationString(record.slug, 80)
@@ -1446,49 +1352,16 @@ function sanitizeSummarizedIllustrationPrompt(
 
   return {
     prompt,
-    title: cleanOptionalIllustrationString(record.title, 160) ?? fallback.title,
-    characters: sanitizeIllustrationCharacters(record.characters, fallback.characters),
-    reason: cleanOptionalIllustrationString(record.reason, 300) ?? fallback.reason,
-    slug: slug || fallback.slug,
-  };
-}
-
-function fallbackSummarizedIllustrationPrompt(
-  raw: string,
-  fallback: SceneIllustrationRequest,
-): SummarizedIllustrationPrompt | null {
-  const prompt = raw
-    .trim()
-    .replace(/^```(?:json)?/i, "")
-    .replace(/```$/i, "")
-    .trim();
-  if (prompt.length < 40) return null;
-  return {
-    prompt: prompt.slice(0, 6500),
-    title: fallback.title,
-    characters: fallback.characters,
-    reason: fallback.reason,
-    slug: fallback.slug,
-  };
-}
-
-function mergeSummarizedIllustration(
-  illustration: SceneIllustrationRequest,
-  summary: SummarizedIllustrationPrompt,
-): SceneIllustrationRequest {
-  return {
-    ...illustration,
-    prompt: summary.prompt,
-    ...(summary.title ? { title: summary.title } : {}),
-    ...(summary.characters?.length ? { characters: summary.characters } : {}),
-    ...(summary.reason ? { reason: summary.reason } : {}),
-    ...(summary.slug ? { slug: summary.slug } : {}),
+    title: cleanOptionalIllustrationString(record.title, 160),
+    slug: slug || undefined,
   };
 }
 
 export async function buildIllustrationNarrationSummaryMessages(args: {
   promptOverridesStorage?: PromptOverridesStorage;
   illustration: SceneIllustrationRequest;
+  /** The only character the picture may show, or null for no people. */
+  mainCharacter: string | null;
   narration: string;
   state?: string | null;
   location?: string | null;
@@ -1518,7 +1391,7 @@ export async function buildIllustrationNarrationSummaryMessages(args: {
   const currentRequest = {
     title: args.illustration.title ?? null,
     prompt: args.illustration.prompt,
-    characters: args.illustration.characters ?? [],
+    mainCharacter: args.mainCharacter,
     reason: args.illustration.reason ?? null,
     slug: args.illustration.slug ?? null,
   };
@@ -1534,7 +1407,10 @@ export async function buildIllustrationNarrationSummaryMessages(args: {
     ? await loadPrompt(args.promptOverridesStorage, GAME_NARRATION_SUMMARIZER, summarizerVars)
     : GAME_NARRATION_SUMMARIZER.defaultBuilder(summarizerVars);
   const appearanceContextBlock = args.characterAppearanceContextBlock?.trim() ?? "";
-  const systemPrompt = addGameIllustratorAppearanceGrounding(summarizerPrompt, appearanceContextBlock);
+  const systemPrompt = [
+    addGameIllustratorAppearanceGrounding(summarizerPrompt, appearanceContextBlock),
+    illustrationSubjectRule(args.mainCharacter),
+  ].join("\n\n");
 
   return [
     {
@@ -1549,9 +1425,13 @@ export async function buildIllustrationNarrationSummaryMessages(args: {
         `<completed_turn_narration>\n${completedTurnNarration}\n</completed_turn_narration>`,
         [
           "Create JSON now.",
-          "prompt: detailed concrete visual description only; preserve every visually important named character, pose, expression, setting detail, and mood from the completed turn. Do not truncate mid-detail. Keep the prompt under 6500 characters.",
-          "characters: only visible named characters, max 6.",
+          args.mainCharacter
+            ? `prompt: detailed concrete visual description of ${args.mainCharacter} alone; preserve their pose, expression, setting detail, and mood from the completed turn. The current request may mention other people: leave them out completely and do not name them.`
+            : "prompt: detailed concrete visual description of the place, objects, or aftermath; preserve the setting detail and mood from the completed turn. The current request may mention people: leave them out completely and do not name them.",
+          `Do not truncate mid-detail. Keep the prompt under ${MAX_ILLUSTRATION_PROMPT_CHARS} characters.`,
+          "title: names only what the image shows.",
           "slug: short lowercase filename slug.",
+          illustrationSubjectRule(args.mainCharacter),
         ].join("\n"),
       ]
         .filter(Boolean)
@@ -1560,44 +1440,72 @@ export async function buildIllustrationNarrationSummaryMessages(args: {
   ];
 }
 
-async function summarizeIllustrationFromNarration(args: {
+type IllustrationTextRequestArgs = {
   connections: ReturnType<typeof createConnectionsStorage>;
-  promptOverridesStorage?: PromptOverridesStorage;
   chat: NonNullable<StoredChatRecord>;
   meta: Record<string, unknown>;
   setupConfig: Record<string, unknown> | null;
-  latestState: { location?: string | null; weather?: string | null; time?: string | null } | null;
-  illustration: SceneIllustrationRequest;
-  narration?: string | null;
-  characterAppearanceContextBlock?: string | null;
   debugLog?: (message: string, ...args: any[]) => void;
   signal?: AbortSignal;
-}): Promise<SceneIllustrationRequest> {
-  const narration = args.narration?.trim();
-  if (!narration) return args.illustration;
+};
 
+/** One JSON request to the game's text model on behalf of an illustration. Returns the raw reply. */
+async function requestIllustrationText(
+  args: IllustrationTextRequestArgs,
+  messages: ChatMessage[],
+  label: string,
+  maxTokens: number,
+): Promise<string> {
+  const sceneConnId =
+    (args.meta.gameSceneConnectionId as string | undefined) || (args.setupConfig?.sceneConnectionId as string) || null;
+  const { conn, baseUrl, defaultGenerationParameters } = await resolveConnection(
+    args.connections,
+    sceneConnId,
+    args.chat,
+  );
+  const parameters = resolveStoredGameGenerationParameters(args.meta, defaultGenerationParameters, {
+    includeChatParameters: inheritsChatGenerationParameters({
+      requestedConnectionId: sceneConnId,
+      resolvedConnectionId: conn.id,
+      chatConnectionId: args.chat.connectionId,
+    }),
+  });
+  const provider = await createGameMainProvider(args.connections, conn, baseUrl);
+  args.debugLog?.("[debug/game] %s request model=%s messages:\n%s", label, conn.model ?? "", debugJson(messages));
+  const result = await runGameChatComplete(
+    provider,
+    messages,
+    gameGenOptions(
+      conn.model ?? "",
+      { stream: false, maxTokens, responseFormat: { type: "json_object" }, signal: args.signal },
+      parameters,
+      conn.provider,
+    ),
+    label,
+    GAME_ILLUSTRATION_SUMMARY_TIMEOUT_MS,
+  );
+  const raw = extractLeadingThinkingBlocks(result.content || "", parameters?.customThinkingTags).content.trim();
+  args.debugLog?.("[debug/game] %s raw response:\n%s", label, raw);
+  return raw;
+}
+
+/** Null when the description could not be written. The caller must not reuse the original request then. */
+async function summarizeIllustrationFromNarration(
+  args: IllustrationTextRequestArgs & {
+    promptOverridesStorage?: PromptOverridesStorage;
+    latestState: { location?: string | null; weather?: string | null; time?: string | null } | null;
+    illustration: SceneIllustrationRequest;
+    mainCharacter: string | null;
+    narration: string;
+    characterAppearanceContextBlock?: string | null;
+  },
+): Promise<SummarizedIllustrationPrompt | null> {
   try {
-    const sceneConnId =
-      (args.meta.gameSceneConnectionId as string | undefined) ||
-      (args.setupConfig?.sceneConnectionId as string) ||
-      null;
-    const { conn, baseUrl, defaultGenerationParameters } = await resolveConnection(
-      args.connections,
-      sceneConnId,
-      args.chat,
-    );
-    const parameters = resolveStoredGameGenerationParameters(args.meta, defaultGenerationParameters, {
-      includeChatParameters: inheritsChatGenerationParameters({
-        requestedConnectionId: sceneConnId,
-        resolvedConnectionId: conn.id,
-        chatConnectionId: args.chat.connectionId,
-      }),
-    });
-    const provider = await createGameMainProvider(args.connections, conn, baseUrl);
     const messages = await buildIllustrationNarrationSummaryMessages({
       promptOverridesStorage: args.promptOverridesStorage,
       illustration: args.illustration,
-      narration,
+      mainCharacter: args.mainCharacter,
+      narration: args.narration,
       state: typeof args.meta.gameActiveState === "string" ? args.meta.gameActiveState : null,
       location: args.latestState?.location ?? null,
       weather: args.latestState?.weather ?? null,
@@ -1610,48 +1518,222 @@ async function summarizeIllustrationFromNarration(args: {
         typeof args.meta.gameImagePromptInstructions === "string" ? args.meta.gameImagePromptInstructions : null,
       characterAppearanceContextBlock: args.characterAppearanceContextBlock,
     });
-
-    args.debugLog?.(
-      "[debug/game/illustration-summarizer] request model=%s narrationChars=%d promptChars=%d",
-      conn.model ?? "",
-      narration.length,
-      args.illustration.prompt.length,
-    );
-    args.debugLog?.("[debug/game/illustration-summarizer] prompt messages:\n%s", debugJson(messages));
-
-    const result = await runGameChatComplete(
-      provider,
-      messages,
-      gameGenOptions(
-        conn.model ?? "",
-        {
-          stream: false,
-          maxTokens: 3000,
-          responseFormat: { type: "json_object" },
-          signal: args.signal,
-        },
-        parameters,
-        conn.provider,
-      ),
-      "Game illustration narration summarizer",
-      GAME_ILLUSTRATION_SUMMARY_TIMEOUT_MS,
-    );
-    const extraction = extractLeadingThinkingBlocks(result.content || "", parameters?.customThinkingTags);
-    const raw = extraction.content.trim();
-    args.debugLog?.("[debug/game/illustration-summarizer] raw response:\n%s", raw);
-    if (!raw) return args.illustration;
-
-    let summary: SummarizedIllustrationPrompt | null = null;
-    try {
-      summary = sanitizeSummarizedIllustrationPrompt(parseJSON(raw), args.illustration);
-    } catch {
-      summary = fallbackSummarizedIllustrationPrompt(raw, args.illustration);
-    }
-    return summary ? mergeSummarizedIllustration(args.illustration, summary) : args.illustration;
+    const raw = await requestIllustrationText(args, messages, "Game illustration narration summarizer", 3000);
+    // A reply that is not the requested JSON throws here: its text may be notes that name the whole group.
+    return raw ? sanitizeSummarizedIllustrationPrompt(parseJSON(raw)) : null;
   } catch (err) {
-    logger.warn(err, "[game/illustration-summarizer] Failed to summarize narration; using existing prompt");
-    return args.illustration;
+    logger.warn(err, "[game/illustration-summarizer] Failed to describe the scene; using a plain description");
+    return null;
   }
+}
+
+async function chooseIllustrationMainCharacter(
+  args: IllustrationTextRequestArgs & {
+    narration: string;
+    requestedMoment: string;
+    castNames: string[];
+    personaName: string | null;
+  },
+): Promise<{ mainCharacter: string | null; reason: string | null }> {
+  try {
+    const messages = buildIllustrationSubjectChoiceMessages({
+      narration: compactGameTurnNarration(args.narration),
+      requestedMoment: compactIllustrationContext(args.requestedMoment, 1500),
+      castNames: args.castNames,
+      personaName: args.personaName,
+    });
+    // Room for models that think before they answer.
+    const raw = await requestIllustrationText(args, messages, "Game illustration main character", 2000);
+    const choice = parseIllustrationSubjectChoice(parseJSON(raw));
+    if (choice) return choice;
+    logger.warn("[game/illustration-subject] Unusable main character reply; showing no people");
+  } catch (err) {
+    logger.warn(err, "[game/illustration-subject] Failed to choose a main character; showing no people");
+  }
+  return { mainCharacter: null, reason: null };
+}
+
+/**
+ * Turn a requested scene illustration into one that shows its main character, drawn from their own picture,
+ * or no people (CR085). Shared so `/generate-assets` and `/generate-assets/preview` cannot drift apart.
+ */
+async function prepareGameIllustration(
+  args: IllustrationTextRequestArgs & {
+    db: DB;
+    promptOverridesStorage?: PromptOverridesStorage;
+    latestState: ({ location?: string | null; weather?: string | null; time?: string | null } & object) | null;
+    illustration: SceneIllustrationRequest;
+    narration?: string | null;
+    useAvatarReferences: boolean;
+    includeCharacterAppearance: boolean;
+    characterGallery: ReturnType<typeof createCharacterGalleryStorage>;
+    /** How many pictures the image service sends to its model. With 0, a character could not match their picture. */
+    referenceImageLimit: number;
+  },
+) {
+  const { illustration: request, meta, setupConfig, chat } = args;
+  const charStore = createCharactersStorage(args.db);
+  const personaId = chat.personaId || readTrimmedString(setupConfig?.personaId);
+  const persona = personaId ? await charStore.getPersona(personaId, chat.id).catch(() => null) : null;
+  const personaName = persona?.name?.trim() || null;
+
+  // The game's own cast: party cards first, then the people the game tracks.
+  const libraryRows = (await charStore.list()) as IllustrationLibraryCharacterRow[];
+  const partyIds = new Set(
+    getStoryboardLibraryCharacterIds(meta, setupConfig, parseChatCharacterIds(chat.characterIds)),
+  );
+  const gameNpcs = Array.isArray(meta.gameNpcs) ? (meta.gameNpcs as GameNpc[]) : [];
+  const cast: IllustrationCastMember[] = [];
+  const seenNames = new Set<string>();
+  const addCastMember = (key: string, name: string | null | undefined) => {
+    const normalized = name ? normalizeAvatarLookupName(name) : "";
+    if (!name || !normalized || seenNames.has(normalized)) return;
+    seenNames.add(normalized);
+    cast.push({ key, name: name.trim() });
+  };
+  for (const row of libraryRows) if (partyIds.has(row.id)) addCastMember(row.id, readCharacterRowName(row));
+  for (const npc of gameNpcs) addCastMember("npc", npc.name);
+
+  const narration = args.narration?.trim() || request.prompt;
+  const requestedNames = request.characters ?? [];
+  const mustChoose = request.subject === "choose" || (request.subject !== "resolved" && requestedNames.length > 1);
+  const choice = mustChoose
+    ? await chooseIllustrationMainCharacter({
+        ...args,
+        narration,
+        requestedMoment: request.prompt,
+        castNames: cast.map((member) => member.name),
+        personaName,
+      })
+    : { mainCharacter: requestedNames[0] ?? null, reason: request.reason ?? null };
+
+  const match = matchIllustrationCharacter(choice.mainCharacter, cast, personaName);
+  let mainCharacter: string | null = null;
+  let assets = collectIllustrationCharacterAssets({
+    illustration: { prompt: request.prompt },
+    characterNames: [],
+    trackedNpcs: [],
+    gameNpcs: [],
+    ...emptyIllustrationCharacterAssetMaps(),
+    maxReferenceImages: 0,
+  });
+  let outcome: string = match.kind === "cast" ? "no picture" : match.kind;
+  if (match.kind === "cast" && !args.useAvatarReferences) {
+    outcome = "avatar references are off";
+  } else if (match.kind === "cast" && args.referenceImageLimit < 1) {
+    outcome = "image service takes no reference pictures";
+  } else if (match.kind === "cast") {
+    const { name, key } = match.member;
+    const normalized = normalizeAvatarLookupName(name);
+    const maps = emptyIllustrationCharacterAssetMaps();
+    const resolveAppearance = createIllustrationAppearanceResolver({
+      db: args.db,
+      chat,
+      meta,
+      setupConfig,
+      worldState: args.latestState as MacroContext["worldState"],
+    });
+    const collect = () =>
+      collectIllustrationCharacterAssets({
+        illustration: { prompt: request.prompt, characters: [name] },
+        characterNames: [name],
+        trackedNpcs: [],
+        gameNpcs: gameNpcs.filter((npc) => normalizeAvatarLookupName(npc.name ?? "") === normalized),
+        charReferenceByName: maps.charReferenceByName,
+        charReferenceSourceByName: maps.charReferenceSourceByName,
+        charAvatarByName: maps.charAvatarByName,
+        charDescriptionByName: maps.charDescriptionByName,
+        charOwnerByReference: maps.charOwnerByReference,
+        includeCharacterDescriptions: args.includeCharacterAppearance,
+        maxReferenceImages: 1,
+      });
+    const partyRow = libraryRows.find((row) => row.id === key);
+    if (partyRow) {
+      await addCharacterRowIllustrationAssets(maps, partyRow, args.characterGallery, resolveAppearance);
+    }
+    let candidate = collect();
+    if (!candidate.referenceImages.length && !partyRow) {
+      // Someone the game tracks may also have a library card. Only their exact name counts: a partial match
+      // could put a stranger's face in the picture. Two cards with that name are ambiguous, so neither is used.
+      const sameName = libraryRows.filter(
+        (row) => normalizeAvatarLookupName(readCharacterRowName(row) ?? "") === normalized,
+      );
+      if (sameName.length === 1) {
+        await addCharacterRowIllustrationAssets(maps, sameName[0]!, args.characterGallery, resolveAppearance);
+        candidate = collect();
+      }
+    }
+    if (candidate.referenceImages.length) {
+      mainCharacter = name;
+      assets = candidate;
+      outcome = "picture attached";
+    }
+  }
+  logger.info(
+    "[game/illustration-subject] chat=%s chosen=%s shown=%s (%s) reason=%s",
+    chat.id,
+    choice.mainCharacter ?? "nobody",
+    mainCharacter ?? "no people",
+    outcome,
+    choice.reason ?? "none",
+  );
+
+  const describedInReview = request.subject === "resolved" && !!mainCharacter === requestedNames.length > 0;
+  const described = describedInReview
+    ? { prompt: request.prompt, title: request.title, slug: request.slug }
+    : request.subject === "resolved"
+      ? null
+      : await summarizeIllustrationFromNarration({
+          ...args,
+          illustration: request,
+          mainCharacter,
+          narration,
+          characterAppearanceContextBlock: buildGameIllustratorAppearanceContextBlock(assets.characterDescriptions),
+        });
+  const illustration: SceneIllustrationRequest = {
+    ...request,
+    prompt:
+      described?.prompt ??
+      buildPlainIllustrationPrompt({
+        mainCharacter,
+        location: args.latestState?.location,
+        weather: args.latestState?.weather,
+        time: args.latestState?.time,
+      }),
+    title: described?.title || plainIllustrationTitle(mainCharacter, args.latestState?.location),
+    slug: described?.slug || request.slug,
+    characters: mainCharacter ? [mainCharacter] : undefined,
+  };
+
+  const ownerSpatialProjection = await resolveOwnerSpatialProjection(chat.id, {}, meta);
+  const locationReference = await resolveSpatialLocationReferenceImage({
+    db: args.db,
+    chatId: chat.id,
+    projection: ownerSpatialProjection?.ownerMode === "game" ? ownerSpatialProjection : null,
+  });
+  const { referenceImages, locationAttached } = orderIllustrationReferences(
+    assets.referenceImages[0] ?? null,
+    locationReference,
+    args.referenceImageLimit,
+  );
+  return {
+    illustration,
+    assets,
+    locationImageId: locationAttached ? ownerSpatialProjection?.referenceImageId : null,
+    /**
+     * The part of the image request that decides who is in the picture. The request's own reason is left out,
+     * because it was written before the choice and may name other people.
+     */
+    imageRequest: {
+      title: illustration.title,
+      prompt: illustration.prompt,
+      mainCharacter,
+      characters: illustration.characters,
+      characterDescriptions: assets.characterDescriptions,
+      referenceImages,
+      locationReferenceImageAttached: locationAttached,
+    },
+  };
 }
 
 function gameDynamicImagePromptKindLabel(kind: GameDynamicImagePromptKind): string {
@@ -3659,7 +3741,6 @@ const GAME_ILLUSTRATION_SUMMARY_TIMEOUT_MS = 60 * 1000;
 const GAME_STORYBOARD_ILLUSTRATOR_TIMEOUT_MS = 3 * 60 * 1000;
 const GAME_STORYBOARD_ANIMATION_REFINEMENT_TIMEOUT_MS = 60 * 1000;
 const GAME_ASSET_PORTRAIT_CONCURRENCY = 2;
-const GAME_ASSET_REFERENCE_LOOKUP_CONCURRENCY = 4;
 const GAME_STORYBOARD_IMAGE_FRAME_CONCURRENCY = 4;
 const GAME_STORYBOARD_VIDEO_FRAME_CONCURRENCY = 2;
 const GAME_STORYBOARD_STALE_RENDER_MS = GAME_SCENE_VIDEO_GENERATION_TIMEOUT_MS * 2;
@@ -15649,7 +15730,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       width: number;
       height: number;
     }> = [];
-    let resolvedIllustration: Pick<SceneIllustrationRequest, "prompt" | "characters"> | undefined;
+    let resolvedIllustration: Pick<SceneIllustrationRequest, "prompt" | "title" | "characters" | "subject"> | undefined;
 
     if (backgroundGenerationEnabled && input.backgroundTag) {
       const slug = generatedBackgroundSlug(input.backgroundTag, gameArtFamily(meta));
@@ -15701,128 +15782,55 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
       const approxTurnNumber = Math.max(1, allMsgs.filter((message) => message.role === "user").length + 1);
       const sessionNumber = currentGameSessionNumber(meta);
       if (input.forceIllustration === true || isIllustrationAllowed(meta, approxTurnNumber, sessionNumber)) {
-        const charStore = createCharactersStorage(app.db);
-        const allChars = await charStore.list();
-        const illustrationCharacterAssets = emptyIllustrationCharacterAssetMaps();
-        const resolveAppearance = createIllustrationAppearanceResolver({
-          db: app.db,
-          chat,
-          meta,
-          setupConfig: setupCfg,
-          worldState: latestImageState,
-        });
-        // #9673: load only the library characters the illustration names, not the whole library.
-        const loadedIllustrationCharacterIds = new Set<string>();
-        const loadNamedIllustrationCharacters = (requestedNames: readonly string[]) =>
-          addRequestedCharacterIllustrationAssets({
-            maps: illustrationCharacterAssets,
-            characters: allChars,
-            requestedNames,
-            loadedIds: loadedIllustrationCharacterIds,
-            characterGallery,
-            resolveAppearance,
-            includeReferenceImage: useAvatarReferences,
-          });
-        await loadNamedIllustrationCharacters((input.illustration as SceneIllustrationRequest).characters ?? []);
-        // #7053: the preview route previews the same prompt the real route sends,
-        // so it must resolve the persona identically or the preview understates
-        // the appearance a frame will actually carry.
-        await addChatPersonaIllustrationAssets({
-          maps: illustrationCharacterAssets,
-          characters: charStore,
-          personaGallery,
-          chat,
-          setupConfig: setupCfg,
-          resolveAppearance,
-        });
-        const { charReferenceByName, charReferenceSourceByName, charAvatarByName, charDescriptionByName } =
-          illustrationCharacterAssets;
-
         const originalIllustration = input.illustration as SceneIllustrationRequest;
         const illustrationReviewKey =
           originalIllustration.slug || originalIllustration.reason || originalIllustration.prompt.slice(0, 80);
-        const appearanceContextAssets = collectIllustrationCharacterAssets({
-          illustration: originalIllustration,
-          characterNames: originalIllustration.characters ?? [],
-          trackedNpcs: [],
-          gameNpcs: Array.isArray(meta.gameNpcs) ? (meta.gameNpcs as GameNpc[]) : [],
-          charReferenceByName,
-          charReferenceSourceByName,
-          charAvatarByName,
-          charDescriptionByName,
-          includeReferenceImages: false,
-          includeCharacterDescriptions: includeCharacterAppearance,
-          maxReferenceImages: 0,
-        });
-        const characterAppearanceContextBlock = buildGameIllustratorAppearanceContextBlock(
-          appearanceContextAssets.characterDescriptions,
-        );
-        let illustration = originalIllustration;
-        illustration = await summarizeIllustrationFromNarration({
+        const { illustration, imageRequest } = await prepareGameIllustration({
+          db: app.db,
           connections,
           promptOverridesStorage,
           chat,
           meta,
           setupConfig: setupCfg,
           latestState: latestImageState,
-          illustration,
+          illustration: originalIllustration,
           narration: input.illustrationNarration,
-          characterAppearanceContextBlock,
+          useAvatarReferences,
+          includeCharacterAppearance,
+          characterGallery,
+          referenceImageLimit: Math.min(
+            resolveSceneIllustrationReferenceImageLimit({
+              imgSource,
+              imgModel,
+              imgBaseUrl,
+              imgService: imgServiceHint,
+            }),
+            await imageConnectionReferencePictureLimit({
+              source: imgModel,
+              baseUrl: imgBaseUrl,
+              apiKey: imgApiKey,
+              serviceHint: imgSource || imgServiceHint,
+              model: imgModel,
+              comfyWorkflow: imgComfyWorkflow,
+            }),
+          ),
+          debugLog: debugLogsEnabled ? debugLog : undefined,
         });
-        // Narration can name characters the request did not; load just those as well.
-        await loadNamedIllustrationCharacters(illustration.characters ?? []);
         resolvedIllustration = {
           prompt: illustration.prompt,
+          title: illustration.title,
           characters: illustration.characters,
+          subject: "resolved",
         };
         const promptOverride = promptOverrideById.get(gameImagePromptReviewId("illustration", illustrationReviewKey));
-        const referenceImageLimit = resolveSceneIllustrationReferenceImageLimit({
-          imgSource,
-          imgModel,
-          imgBaseUrl,
-          imgService: imgServiceHint,
-        });
-        const ownerSpatialProjection = await resolveOwnerSpatialProjection(input.chatId, {}, meta);
-        const spatialLocationReferenceImage = await resolveSpatialLocationReferenceImage({
-          db: app.db,
-          chatId: input.chatId,
-          projection: ownerSpatialProjection?.ownerMode === "game" ? ownerSpatialProjection : null,
-        });
-        const characterIllustrationAssets = collectIllustrationCharacterAssets({
-          illustration,
-          characterNames: illustration.characters ?? [],
-          trackedNpcs: [],
-          gameNpcs: (meta.gameNpcs as GameNpc[]) ?? [],
-          charReferenceByName,
-          charReferenceSourceByName,
-          charAvatarByName,
-          charDescriptionByName,
-          includeReferenceImages: useAvatarReferences,
-          includeCharacterDescriptions: includeCharacterAppearance,
-          maxReferenceImages: Math.max(0, referenceImageLimit - (spatialLocationReferenceImage ? 1 : 0)),
-        });
-        const illustrationAssets = {
-          ...characterIllustrationAssets,
-          referenceImages: mergeSpatialLocationReferenceImages(
-            spatialLocationReferenceImage,
-            characterIllustrationAssets.referenceImages,
-            referenceImageLimit,
-          ),
-        };
         const compiledReviewPrompt = await buildSceneIllustrationProviderPrompt({
           chatId: input.chatId,
-          title: illustration.title,
-          prompt: illustration.prompt,
-          reason: illustration.reason,
-          characters: illustration.characters,
-          characterDescriptions: illustrationAssets.characterDescriptions,
+          ...imageRequest,
           slug: illustration.slug,
           genre,
           setting,
           artStyle,
           imagePromptInstructions,
-          referenceImages: illustrationAssets.referenceImages,
-          locationReferenceImageAttached: spatialLocationReferenceImage != null,
           imgSource,
           imgModel,
           imgBaseUrl,
@@ -16152,129 +16160,47 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
         if (input.forceIllustration !== true && !isIllustrationAllowed(meta, approxTurnNumber, sessionNumber)) {
           logger.info("[game/generate-assets] illustration skipped: cooldown active");
         } else {
-          const charStore = createCharactersStorage(app.db);
-          const allChars = await charStore.list();
-          const illustrationCharacterAssets = emptyIllustrationCharacterAssetMaps();
-          const resolveAppearance = createIllustrationAppearanceResolver({
-            db: app.db,
-            chat,
-            meta,
-            setupConfig: setupCfg,
-            worldState: latestImageState,
-          });
-          // #9673: load only the library characters the illustration names, not the whole library.
-          const loadedIllustrationCharacterIds = new Set<string>();
-          const loadNamedIllustrationCharacters = (requestedNames: readonly string[]) =>
-            addRequestedCharacterIllustrationAssets({
-              maps: illustrationCharacterAssets,
-              characters: allChars,
-              requestedNames,
-              loadedIds: loadedIllustrationCharacterIds,
-              characterGallery,
-              resolveAppearance,
-              includeReferenceImage: useAvatarReferences,
-            });
-          await loadNamedIllustrationCharacters((input.illustration as SceneIllustrationRequest).characters ?? []);
-          // #7053: the chat persona is a visible participant like any character,
-          // but only character rows were loaded here, so the persona never reached
-          // `charDescriptionByName` and produced no appearance line at all.
-          await addChatPersonaIllustrationAssets({
-            maps: illustrationCharacterAssets,
-            characters: charStore,
-            personaGallery,
-            chat,
-            setupConfig: setupCfg,
-            resolveAppearance,
-          });
-          const { charReferenceByName, charReferenceSourceByName, charAvatarByName, charDescriptionByName } =
-            illustrationCharacterAssets;
-
           const originalIllustration = input.illustration as SceneIllustrationRequest;
           const illustrationReviewKey =
             originalIllustration.slug || originalIllustration.reason || originalIllustration.prompt.slice(0, 80);
-          const appearanceContextAssets = collectIllustrationCharacterAssets({
-            illustration: originalIllustration,
-            characterNames: originalIllustration.characters ?? [],
-            trackedNpcs: [],
-            gameNpcs: Array.isArray(meta.gameNpcs) ? (meta.gameNpcs as GameNpc[]) : [],
-            charReferenceByName,
-            charReferenceSourceByName,
-            charAvatarByName,
-            charDescriptionByName,
-            includeReferenceImages: false,
-            includeCharacterDescriptions: includeCharacterAppearance,
-            maxReferenceImages: 0,
-          });
-          const characterAppearanceContextBlock = buildGameIllustratorAppearanceContextBlock(
-            appearanceContextAssets.characterDescriptions,
-          );
-          let illustration = originalIllustration;
-          illustration = await summarizeIllustrationFromNarration({
+          const {
+            illustration,
+            assets: illustrationAssets,
+            imageRequest,
+            locationImageId,
+          } = await prepareGameIllustration({
+            db: app.db,
             connections,
             promptOverridesStorage,
             chat,
             meta,
             setupConfig: setupCfg,
             latestState: latestImageState,
-            illustration,
+            illustration: originalIllustration,
             narration: input.illustrationNarration,
-            characterAppearanceContextBlock,
+            useAvatarReferences,
+            includeCharacterAppearance,
+            characterGallery,
+            referenceImageLimit: Math.min(
+              resolveSceneIllustrationReferenceImageLimit({
+                imgSource,
+                imgModel,
+                imgBaseUrl,
+                imgService: imgServiceHint,
+              }),
+              await imageConnectionReferencePictureLimit({
+                source: imgModel,
+                baseUrl: imgBaseUrl,
+                apiKey: imgApiKey,
+                serviceHint: imgSource || imgServiceHint,
+                model: imgModel,
+                comfyWorkflow: imgComfyWorkflow,
+              }),
+            ),
             debugLog: debugLogsEnabled ? debugLog : undefined,
             signal: assetAbortSignal,
           });
-          // Narration can name characters the request did not; load just those as well.
-          await loadNamedIllustrationCharacters(illustration.characters ?? []);
-          if (debugLogsEnabled) {
-            debugLog(
-              "[debug/game/illustration-references] library characters loaded=%d of %d",
-              loadedIllustrationCharacterIds.size,
-              allChars.length,
-            );
-          }
           const promptOverride = promptOverrideById.get(gameImagePromptReviewId("illustration", illustrationReviewKey));
-          const referenceImageLimit = resolveSceneIllustrationReferenceImageLimit({
-            imgSource,
-            imgModel,
-            imgBaseUrl,
-            imgService: imgServiceHint,
-          });
-          const ownerSpatialProjection = await resolveOwnerSpatialProjection(input.chatId, {}, meta);
-          const spatialLocationReferenceImage = await resolveSpatialLocationReferenceImage({
-            db: app.db,
-            chatId: input.chatId,
-            projection: ownerSpatialProjection?.ownerMode === "game" ? ownerSpatialProjection : null,
-          });
-          const characterIllustrationAssets = collectIllustrationCharacterAssets({
-            illustration,
-            characterNames: illustration.characters ?? [],
-            trackedNpcs: [],
-            gameNpcs: (meta.gameNpcs as GameNpc[]) ?? [],
-            charReferenceByName,
-            charReferenceSourceByName,
-            charAvatarByName,
-            charDescriptionByName,
-            charOwnerByReference: illustrationCharacterAssets.charOwnerByReference,
-            includeReferenceImages: useAvatarReferences,
-            includeCharacterDescriptions: includeCharacterAppearance,
-            maxReferenceImages: Math.max(0, referenceImageLimit - (spatialLocationReferenceImage ? 1 : 0)),
-          });
-          const illustrationAssets = {
-            ...characterIllustrationAssets,
-            referenceImages: mergeSpatialLocationReferenceImages(
-              spatialLocationReferenceImage,
-              characterIllustrationAssets.referenceImages,
-              referenceImageLimit,
-            ),
-          };
-          if (debugLogsEnabled) {
-            debugLog(
-              "[debug/game/illustration-references] location=%s characters=%d total=%d limit=%d",
-              spatialLocationReferenceImage ? "attached" : "none",
-              characterIllustrationAssets.referenceImages.length,
-              illustrationAssets.referenceImages.length,
-              referenceImageLimit,
-            );
-          }
           const illustrationCount = normalizeIllustratorImagesPerGeneration(meta.illustratorImagesPerGeneration);
           const generatedTags: string[] = [];
           for (let variantIndex = 0; variantIndex < illustrationCount; variantIndex += 1) {
@@ -16282,11 +16208,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
             let sentIllustrationNegativePrompt = "";
             const tag = await generateSceneIllustration({
               chatId: input.chatId,
-              title: illustration.title,
-              prompt: illustration.prompt,
-              reason: illustration.reason,
-              characters: illustration.characters,
-              characterDescriptions: illustrationAssets.characterDescriptions,
+              ...imageRequest,
               slug:
                 illustrationCount > 1
                   ? `${illustration.slug || "scene-illustration"}-variant-${variantIndex + 1}`
@@ -16295,8 +16217,6 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
               setting,
               artStyle,
               imagePromptInstructions,
-              referenceImages: illustrationAssets.referenceImages,
-              locationReferenceImageAttached: spatialLocationReferenceImage != null,
               imgSource,
               imgModel,
               imgBaseUrl,
@@ -16306,7 +16226,11 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
               imgComfyWorkflow,
               imgDefaults,
               imgQuality,
-              imgFallback,
+              // A fallback that ignores pictures would invent the character's face.
+              imgFallback:
+                imageRequest.mainCharacter && imgFallback && !(await imageConnectionReferencePictureLimit(imgFallback))
+                  ? undefined
+                  : imgFallback,
               styleProfiles,
               styleProfileId,
               debugLog: debugLogsEnabled ? debugLog : undefined,
@@ -16338,7 +16262,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
                 referenceCharacterIds: illustrationAssets.referenceCharacterIds,
                 referencePersonaId: illustrationAssets.referencePersonaId,
                 referencePersonaSource: illustrationAssets.referencePersonaSource,
-                locationImageId: spatialLocationReferenceImage ? ownerSpatialProjection?.referenceImageId : null,
+                locationImageId,
               }),
             });
             generatedTags.push(tag);

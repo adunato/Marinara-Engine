@@ -46,7 +46,6 @@ import { resolveGameGmPromptTemplate } from "../../../packages/server/src/servic
 import { buildSceneIllustrationProviderPrompt } from "../../../packages/server/src/services/game/game-asset-generation.js";
 import { readImageAppearanceOverride } from "../../../packages/shared/src/utils/image-appearance.js";
 import {
-  addChatPersonaIllustrationAssets,
   buildGameIllustratorAppearanceContextBlock,
   buildIllustrationNarrationSummaryMessages,
   buildStoryboardIllustratorMessages,
@@ -1276,90 +1275,6 @@ const cases: RegressionCase[] = [
       assert.match(personaContextBlock, /Fel Lockheart's Appearance: 1boy, caucasian/u);
       assert.doesNotMatch(personaContextBlock, /velvety voice/u, "persona prose must not reach the game context");
 
-      // The helper call above would still pass if the route stopped loading the
-      // persona, which is the actual defect. Exercise the shared loader the Game
-      // illustration routes call, so removing that wiring fails this regression.
-      const gamePersonaGallery = { kind: "persona-gallery" } as never;
-      const gamePersonaMaps = () => ({
-        charReferenceByName: new Map<string, string>(),
-        charReferenceSourceByName: new Map<string, string>(),
-        charAvatarByName: new Map<string, string>(),
-        charDescriptionByName: new Map<string, string>(),
-      });
-      const enabledPersonaRow = {
-        id: "persona-fel",
-        name: "Fel Lockheart",
-        appearance: personaProse,
-        imageAppearanceEnabled: "true",
-        imageAppearance: personaOverrideTags,
-      };
-      const disabledPersonaRow = { ...enabledPersonaRow, imageAppearanceEnabled: "false" };
-
-      const enabledMaps = gamePersonaMaps();
-      const enabledName = await addChatPersonaIllustrationAssets({
-        maps: enabledMaps,
-        characters: { getPersona: async () => enabledPersonaRow } as never,
-        personaGallery: gamePersonaGallery,
-        chat: { personaId: "persona-fel" },
-        setupConfig: null,
-      });
-      assert.equal(enabledName, "Fel Lockheart", "the selected persona must resolve by name");
-      // `addNameLookupEntry` keys by normalized aliases (lowercase, per word), not
-      // by the display name, so assert on the stored text rather than the raw key.
-      assert.ok(
-        [...enabledMaps.charDescriptionByName.values()].includes(personaOverrideTags),
-        "the persona's enabled override must reach the Game illustration appearance maps",
-      );
-
-      const disabledMaps = gamePersonaMaps();
-      await addChatPersonaIllustrationAssets({
-        maps: disabledMaps,
-        characters: { getPersona: async () => disabledPersonaRow } as never,
-        personaGallery: gamePersonaGallery,
-        chat: { personaId: "persona-fel" },
-        setupConfig: null,
-      });
-      assert.ok(
-        [...disabledMaps.charDescriptionByName.values()].includes(personaProse),
-        "a disabled persona override must fall back to the persona appearance",
-      );
-      assert.ok(
-        ![...disabledMaps.charDescriptionByName.values()].includes(personaOverrideTags),
-        "a disabled persona override must not leak into the Game illustration maps",
-      );
-
-      // No persona selected -> nothing added, and no throw.
-      const nothingMaps = gamePersonaMaps();
-      assert.equal(
-        await addChatPersonaIllustrationAssets({
-          maps: nothingMaps,
-          characters: { getPersona: async () => enabledPersonaRow } as never,
-          personaGallery: gamePersonaGallery,
-          chat: { personaId: null },
-          setupConfig: null,
-        }),
-        null,
-      );
-      assert.equal(nothingMaps.charDescriptionByName.size, 0, "no persona means no appearance entry");
-
-      // Both Game illustration routes must share the loader, so a fix in one
-      // cannot leave the other behind.
-      const gameRoutesSource = readFileSync(
-        new URL("../../../packages/server/src/routes/game.routes.ts", import.meta.url),
-        "utf8",
-      );
-      const listenerCalls = gameRoutesSource.match(/await addChatPersonaIllustrationAssets\(\{/gu) ?? [];
-      assert.equal(
-        listenerCalls.length,
-        2,
-        "both /generate-assets and /generate-assets/preview must load the chat persona",
-      );
-      assert.equal(
-        (gameRoutesSource.match(/addPersonaIllustrationAssets\(/gu) ?? []).length,
-        3,
-        "the persona asset helper should have exactly one definition and two shared-loader call sites",
-      );
-
       // Disabled or empty persona override falls back to the persona prose.
       assert.equal(
         readImageAppearanceOverride(
@@ -1445,6 +1360,7 @@ const cases: RegressionCase[] = [
           prompt: "Lyra stands beneath the moon while rain darkens her jacket and the forest around her.",
           characters: ["Lyra"],
         },
+        mainCharacter: "Lyra",
         narration: "Lyra stands beneath the moon while rain darkens her jacket and the forest around her.",
         characterAppearanceContextBlock: appearanceContextBlock,
       });
@@ -1462,6 +1378,7 @@ const cases: RegressionCase[] = [
           prompt: "Lyra stands beneath the moon while rain darkens the forest around her.",
           characters: ["Lyra"],
         },
+        mainCharacter: "Lyra",
         narration: "Lyra stands beneath the moon while rain darkens the forest around her.",
       });
       assert.doesNotMatch(narrationSummaryWithoutAppearance[0]?.content ?? "", /character_appearance_context/u);
@@ -1674,9 +1591,11 @@ const cases: RegressionCase[] = [
       assert.doesNotMatch(gameStoryboardChatSettingsSource, /avatarReferencesOverridden/u);
       assert.doesNotMatch(gameSurfaceSource, /useGamePromptTemplate/u);
       assert.match(gameRouteSource, /characterAppearanceContextBlock:\s*storyboardAppearanceContextBlock/u);
-      assert.equal(gameRouteSource.match(/^\s+characterAppearanceContextBlock,\s*$/gmu)?.length, 2);
       assert.equal(gameRouteSource.match(/includeCharacterDescriptions:\s*true,/gu)?.length, 1);
-      assert.equal(gameRouteSource.match(/includeCharacterDescriptions:\s*includeCharacterAppearance,/gu)?.length, 4);
+      assert.equal(
+        gameRouteSource.match(/includeCharacterDescriptions:\s*args\.includeCharacterAppearance,/gu)?.length,
+        1,
+      );
       assert.equal(
         gameRouteSource.match(
           /includeCharacterDescriptions:\s*includeCharacterAppearanceAtRender && characterPrompts\.length === 0,/gu,

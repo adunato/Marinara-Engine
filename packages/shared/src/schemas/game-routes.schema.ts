@@ -1078,6 +1078,7 @@ export const gameRouteGenerateAssetsSchema = z.object({
       prompt: z.string().min(40).max(5000),
       title: z.string().max(160).optional(),
       characters: z.array(z.string().min(1).max(200)).max(6).optional(),
+      subject: z.enum(["choose", "resolved"]).optional(),
       reason: z.string().max(300).optional(),
       slug: z.string().max(80).optional(),
     })

@@ -69,12 +69,19 @@ function sanitizeIllustration(raw: unknown): SceneIllustrationRequest | null {
     typeof segmentRaw === "number" && Number.isFinite(segmentRaw) && segmentRaw >= 0
       ? Math.floor(segmentRaw)
       : undefined;
-  const characters = Array.isArray(value.characters)
-    ? value.characters
-        .map((character) => sanitizeString(character))
-        .filter((character): character is string => !!character)
-        .slice(0, 6)
-    : undefined;
+  // A model that ignores mainCharacter and lists several names leaves the choice to the server.
+  const mainCharacter = sanitizeString(value.mainCharacter)?.slice(0, 200);
+  const characters =
+    "mainCharacter" in value
+      ? mainCharacter
+        ? [mainCharacter]
+        : undefined
+      : Array.isArray(value.characters)
+        ? value.characters
+            .map((character) => sanitizeString(character))
+            .filter((character): character is string => !!character)
+            .slice(0, 6)
+        : undefined;
   const reason = sanitizeString(value.reason)?.slice(0, 300);
   const slug = sanitizeString(value.slug)
     ?.toLowerCase()

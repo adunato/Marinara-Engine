@@ -1,5 +1,5 @@
-// #7053: the Game preview and generation routes must carry the selected persona's
-// image appearance into the actual provider prompt, not merely load its record.
+// Game illustrations carry the shown character's own image appearance into the actual provider prompt, and never the
+// persona's (CR085; who is shown is covered by game/illustration-subject.regression.ts).
 // #7419: Character Tracker portraits carry the tracked outfit to the provider too.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -145,7 +145,7 @@ const provider = createServer(async (request, response) => {
       await hold.released;
     }
     response.writeHead(200, { "content-type": "application/json" });
-    response.end(JSON.stringify({ data: [{ b64_json: png }] }));
+    response.end(JSON.stringify(request.url.startsWith("/sdapi/") ? { images: [png] } : { data: [{ b64_json: png }] }));
   } catch (error) {
     providerErrors.push(error);
     response.writeHead(500);
@@ -177,75 +177,6 @@ try {
   const chats = createChatsStorage(db);
   const appearance = "Copper curls, a moss-green coat, and a silver walking stick.";
   const override = "silver hair, azure eyes, embroidered white coat";
-  const persona = await characters.createPersona("Fel Lockheart", "Persona fixture", undefined, {
-    appearance,
-    imageAppearanceEnabled: "true",
-    imageAppearance: override,
-  });
-  assert.ok(persona);
-
-  for (const scenario of [
-    { name: "enabled", enabled: "true", text: override, selection: "chat", expected: override },
-    { name: "disabled", enabled: "false", text: override, selection: "chat", expected: appearance },
-    { name: "blank", enabled: "true", text: "   ", selection: "chat", expected: appearance },
-    { name: "setup fallback", enabled: "true", text: override, selection: "setup", expected: override },
-    { name: "unselected", enabled: "true", text: override, selection: "none", expected: null },
-  ] as const) {
-    await characters.updatePersona(persona.id, {
-      imageAppearanceEnabled: scenario.enabled,
-      imageAppearance: scenario.text,
-    });
-    const chat = await chats.create({
-      name: `Game image appearance: ${scenario.name}`,
-      mode: "game",
-      characterIds: [],
-      personaId: scenario.selection === "chat" ? persona.id : null,
-    });
-    assert.ok(chat);
-    await chats.patchMetadata(chat.id, {
-      enableSpriteGeneration: true,
-      gameImageConnectionId: connection.id,
-      gameImageDynamicPromptEnabled: false,
-      gameSetupConfig: scenario.selection === "setup" ? { personaId: persona.id } : {},
-    });
-    const payload = {
-      chatId: chat.id,
-      illustration: {
-        prompt: "Fel Lockheart stands beside a fountain in a quiet sunlit garden.",
-        characters: ["Fel Lockheart"],
-        slug: `appearance-${scenario.name.replaceAll(" ", "-")}`,
-      },
-      forceIllustration: true,
-      includeCharacterAppearance: true,
-      useAvatarReferences: false,
-      queueImageGenerationRequests: false,
-      imageSizes: { background: { width: 64, height: 64 } },
-    };
-    const callsBeforePreview = imagePrompts.length;
-    const preview = await app.inject({ method: "POST", url: "/api/game/generate-assets/preview", payload });
-    assert.equal(preview.statusCode, 200, `${scenario.name}: ${preview.body}`);
-    const items = preview.json<{ items: Array<{ kind: string; prompt: string }> }>().items;
-    assert.equal(items.length, 1, `${scenario.name}: preview returns one illustration`);
-    assert.equal(items[0]?.kind, "illustration");
-    assert.equal(imagePrompts.length, callsBeforePreview, "preview must not generate an image");
-
-    const generated = await app.inject({ method: "POST", url: "/api/game/generate-assets", payload });
-    assert.equal(generated.statusCode, 200, `${scenario.name}: ${generated.body}`);
-    assert.deepEqual(providerErrors, []);
-    assert.ok(generated.json().generatedIllustration?.tag, `${scenario.name}: image generation succeeds`);
-    assert.equal(imagePrompts.length, callsBeforePreview + 1, `${scenario.name}: one image reaches the provider`);
-    const sentPrompt = imagePrompts.at(-1)!;
-    // OpenAI appends the separate negative prompt as "Do not include" prose.
-    assert.ok(sentPrompt.startsWith(items[0]!.prompt), `${scenario.name}: the provider retains the preview prompt`);
-    for (const prompt of [items[0]!.prompt, sentPrompt]) {
-      if (scenario.expected) {
-        assert.ok(prompt.includes(scenario.expected), `${scenario.name}: selected appearance reaches the prompt`);
-      }
-      if (scenario.expected !== appearance) assert.ok(!prompt.includes(appearance), `${scenario.name}: no prose leak`);
-      if (scenario.expected !== override) assert.ok(!prompt.includes(override), `${scenario.name}: no override leak`);
-    }
-  }
-
   // #8402: appearance macros use the selected chat's variables before preview or dispatch.
   const macroPersona = await characters.createPersona("Macro Mari", "Macro fixture", undefined, {
     appearance: "An ordinary blue cloak.",
@@ -253,46 +184,25 @@ try {
     imageAppearance: "silver {{getvar::coat}} armor",
   });
   assert.ok(macroPersona);
-  const macroChat = await chats.create({
-    name: "Game appearance macro proof",
-    mode: "game",
-    characterIds: [],
-    personaId: macroPersona.id,
+  // A service that takes a reference picture, which every shown character needs.
+  const referenceConnection = await createConnectionsStorage(db).create({
+    name: "Reference picture fixture",
+    provider: "image_generation",
+    baseUrl: `http://127.0.0.1:${address.port}`,
+    model: "fixture-model",
+    imageService: "automatic1111",
+    imageGenerationSource: "automatic1111",
+    apiKey: "",
   });
-  assert.ok(macroChat);
-  await chats.patchMetadata(macroChat.id, {
-    enableSpriteGeneration: true,
-    gameImageConnectionId: connection.id,
-    gameImageDynamicPromptEnabled: false,
-    macroVariables: { coat: "emerald velvet" },
-  });
+  mkdirSync(join(fixtureDir, "avatars"), { recursive: true });
+  writeFileSync(join(fixtureDir, "avatars", "macro-card.png"), Buffer.from(png, "base64"));
   const macroPayload = {
-    chatId: macroChat.id,
-    illustration: {
-      prompt: "Macro Mari waits beside a marble fountain in a quiet sunlit garden.",
-      characters: ["Macro Mari"],
-      slug: "macro-proof",
-    },
     forceIllustration: true,
     includeCharacterAppearance: true,
-    useAvatarReferences: false,
     queueImageGenerationRequests: false,
     imageSizes: { background: { width: 64, height: 64 } },
   };
-  const macroPreview = await app.inject({
-    method: "POST",
-    url: "/api/game/generate-assets/preview",
-    payload: macroPayload,
-  });
-  assert.equal(macroPreview.statusCode, 200, macroPreview.body);
-  const macroGenerated = await app.inject({ method: "POST", url: "/api/game/generate-assets", payload: macroPayload });
-  assert.equal(macroGenerated.statusCode, 200, macroGenerated.body);
-  const macroPrompts = [macroPreview.json().items[0].prompt as string, imagePrompts.at(-1)!];
-  assert.ok(macroPrompts[1]!.startsWith(macroPrompts[0]!), "actual generation retains the preview appearance prompt");
-  for (const prompt of macroPrompts) {
-    assert.ok(prompt.includes("silver emerald velvet armor"), `selected-chat appearance macro is expanded: ${prompt}`);
-    assert.doesNotMatch(prompt, /\{\{getvar::coat\}\}/u);
-  }
+  expectedImageUrl = "/sdapi/v1/img2img";
 
   // Each card owns {{char}}; {{user}} and variables belong to the selected chat.
   // A local setter can affect its own appearance without writing chat variables or other cards.
@@ -313,6 +223,7 @@ try {
             imageAppearance: "{{char}} wears {{getvar::coat}} armor beside {{user}} (roster {{characters}})",
           },
         }),
+        "/api/avatars/file/macro-card.png",
       ),
     ),
   );
@@ -330,7 +241,7 @@ try {
     assert.ok(chat);
     await chats.patchMetadata(chat.id, {
       enableSpriteGeneration: true,
-      gameImageConnectionId: connection.id,
+      gameImageConnectionId: referenceConnection.id,
       gameImageDynamicPromptEnabled: false,
       gamePartyCharacterIds: cardIds,
       macroVariables: { coat },
@@ -366,41 +277,42 @@ try {
     const beforePersona = await characters.getPersona(macroPersona.id);
     for (const { chat, coat } of scopedChats) {
       const beforeChat = await chats.getById(chat.id);
-      const payload = {
-        ...macroPayload,
-        chatId: chat.id,
-        illustration: {
-          prompt: "Macro Mari meets Aster and Boreal beside a marble fountain in a quiet sunlit garden.",
-          characters: ["Macro Mari", "Aster", "Boreal"],
-          slug: `scoped-${scenario.name}`,
-        },
-      };
-      const count = imagePrompts.length;
-      const preview = await app.inject({ method: "POST", url: "/api/game/generate-assets/preview", payload });
-      assert.equal(preview.statusCode, 200, preview.body);
-      assert.equal(imagePrompts.length, count, "scoped preview makes no image call");
-      const generated = await app.inject({ method: "POST", url: "/api/game/generate-assets", payload });
-      assert.equal(generated.statusCode, 200, generated.body);
-      assert.equal(imagePrompts.length, count + 1, "one scoped image request is dispatched");
-      const previewPrompt = preview.json().items[0].prompt as string;
-      assert.ok(imagePrompts.at(-1)!.startsWith(previewPrompt), "scoped preview matches actual dispatch");
-      for (const prompt of [previewPrompt, imagePrompts.at(-1)!]) {
-        for (const name of ["Aster", "Boreal"])
+      for (const [name, other] of [
+        ["Aster", "Boreal"],
+        ["Boreal", "Aster"],
+      ] as const) {
+        const payload = {
+          ...macroPayload,
+          chatId: chat.id,
+          illustration: {
+            prompt: `${name} waits beside a marble fountain in a quiet sunlit garden.`,
+            characters: [name],
+            slug: `scoped-${scenario.name}`,
+          },
+        };
+        const count = imagePrompts.length;
+        const preview = await app.inject({ method: "POST", url: "/api/game/generate-assets/preview", payload });
+        assert.equal(preview.statusCode, 200, preview.body);
+        assert.equal(imagePrompts.length, count, "scoped preview makes no image call");
+        const generated = await app.inject({ method: "POST", url: "/api/game/generate-assets", payload });
+        assert.equal(generated.statusCode, 200, generated.body);
+        assert.deepEqual(providerErrors, []);
+        assert.equal(imagePrompts.length, count + 1, "one scoped image request is dispatched");
+        const previewPrompt = preview.json().items[0].prompt as string;
+        assert.ok(imagePrompts.at(-1)!.startsWith(previewPrompt), "scoped preview matches actual dispatch");
+        for (const prompt of [previewPrompt, imagePrompts.at(-1)!]) {
           assert.ok(
             prompt.includes(`${name} wears ${coat} ${scenario.clothing} beside Macro Mari (roster Aster, Boreal)`),
             `${scenario.name}: ${name} has its own owner and chat scope: ${prompt}`,
           );
-        assert.ok(
-          prompt.includes(
-            scenario.name === "override" ? "Macro Mari wears golden silk robes" : `Macro Mari wears a ${coat} cloak`,
-          ),
-          `${scenario.name}: selected persona appearance resolves`,
-        );
-        assert.doesNotMatch(prompt, /\{\{/u, "no macro syntax reaches image generation");
-        assert.ok(
-          !prompt.includes(coat === "emerald velvet" ? "cobalt linen" : "emerald velvet"),
-          "another chat's variables do not leak",
-        );
+          assert.ok(!prompt.includes(`${other} wears`), "the other card's appearance stays out");
+          assert.ok(!prompt.includes("Macro Mari wears"), "the persona's appearance stays out");
+          assert.doesNotMatch(prompt, /\{\{/u, "no macro syntax reaches image generation");
+          assert.ok(
+            !prompt.includes(coat === "emerald velvet" ? "cobalt linen" : "emerald velvet"),
+            "another chat's variables do not leak",
+          );
+        }
       }
       const afterChat = await chats.getById(chat.id);
       assert.deepEqual(
@@ -432,38 +344,40 @@ try {
       },
     });
   }
-  const groupedPayload = {
-    ...macroPayload,
-    chatId: scopedChats[0]!.chat.id,
-    illustration: {
-      prompt: "Aster and Boreal wait beside a marble fountain in a quiet sunlit garden.",
-      characters: ["Aster", "Boreal"],
-      slug: "grouped-owner-appearances",
-    },
-  };
-  const groupedPreview = await app.inject({
-    method: "POST",
-    url: "/api/game/generate-assets/preview",
-    payload: groupedPayload,
-  });
-  assert.equal(groupedPreview.statusCode, 200, groupedPreview.body);
-  const groupedGenerated = await app.inject({
-    method: "POST",
-    url: "/api/game/generate-assets",
-    payload: groupedPayload,
-  });
-  assert.equal(groupedGenerated.statusCode, 200, groupedGenerated.body);
-  for (const prompt of [groupedPreview.json().items[0].prompt as string, imagePrompts.at(-1)!]) {
-    for (const [name, own, other] of [
-      ["Aster", "ASTER_ONLY", "BOREAL_ONLY"],
-      ["Boreal", "BOREAL_ONLY", "ASTER_ONLY"],
-    ]) {
+  for (const [name, own, other] of [
+    ["Aster", "ASTER_ONLY", "BOREAL_ONLY"],
+    ["Boreal", "BOREAL_ONLY", "ASTER_ONLY"],
+  ] as const) {
+    const groupedPayload = {
+      ...macroPayload,
+      chatId: scopedChats[0]!.chat.id,
+      illustration: {
+        prompt: `${name} waits beside a marble fountain in a quiet sunlit garden.`,
+        characters: [name],
+        slug: "grouped-owner-appearances",
+      },
+    };
+    const groupedPreview = await app.inject({
+      method: "POST",
+      url: "/api/game/generate-assets/preview",
+      payload: groupedPayload,
+    });
+    assert.equal(groupedPreview.statusCode, 200, groupedPreview.body);
+    const groupedGenerated = await app.inject({
+      method: "POST",
+      url: "/api/game/generate-assets",
+      payload: groupedPayload,
+    });
+    assert.equal(groupedGenerated.statusCode, 200, groupedGenerated.body);
+    for (const prompt of [groupedPreview.json().items[0].prompt as string, imagePrompts.at(-1)!]) {
       const line = prompt.split("\n").find((part) => part.startsWith(`${name}'s Appearance:`));
       assert.ok(line?.includes(`${name} wears ${own}`), `${name}: grouped field keeps its owner`);
       assert.ok(!line?.includes(other), `${name}: another owner's traits must not leak`);
       assert.ok(line?.includes("roster Aster, Boreal"), `${name}: scalar roster stays complete`);
     }
   }
+  expectedImageUrl = "/v1/images/generations";
+  for (const { chat } of scopedChats) await chats.patchMetadata(chat.id, { gameImageConnectionId: connection.id });
 
   // Capture the real storyboard planner request, not only its final image preview.
   replaceBuiltInAgentDefinitions([
@@ -1438,7 +1352,7 @@ try {
   assert.match(imagePrompts.at(-1)!, /Character portrait, head and shoulders, detailed face, high quality/);
 
   console.info(
-    "Game image appearance route regression passed (5 plain-text and 8 macro preview/dispatch pairs; 2 historical storyboard planner cases).",
+    "Game image appearance route regression passed (14 macro preview/dispatch pairs; 2 historical storyboard planner cases).",
   );
   console.info(
     "Character Tracker portrait regression passed (prompt assembly, card scene portraits, portrait route, and optional AI rewriter).",
