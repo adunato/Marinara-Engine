@@ -242,6 +242,63 @@ export function imageConnectionTakesReferencePicture(connection: {
       });
 }
 
+/**
+ * How many reference pictures an image connection sends to its model: 0 when it draws from the prompt alone, Infinity
+ * when nothing here limits it. Unlike the check above it also asks NanoGPT and SpicyAPI about the chosen model, which
+ * costs a lookup but no image. When that lookup fails the answer stays Infinity, as generateImage then assumes too or
+ * fails on the same lookup.
+ */
+export async function imageConnectionReferencePictureLimit(connection: {
+  source: string;
+  baseUrl: string;
+  apiKey: string;
+  serviceHint: string;
+  model?: string;
+  comfyWorkflow?: string;
+}): Promise<number> {
+  if (!imageConnectionTakesReferencePicture(connection)) return 0;
+  const backend = resolveImageBackend(connection.source, connection.baseUrl, connection.serviceHint, connection.model);
+  const baseUrl = normalizeImageUrl(connection.baseUrl);
+  const model = connection.model?.trim() ?? "";
+  const workflow = connection.comfyWorkflow?.trim() ?? "";
+  if (workflow && (backend === "comfyui" || backend === "runpod_comfyui" || backend === "swarmui")) {
+    // The first slot has an unnumbered name too; pictures fill the slots in order.
+    const later = new Set([
+      ...findMissingComfyReferenceSlots(workflow, "reference_image", 1),
+      ...findMissingComfyReferenceSlots(workflow, "reference_image_name", 1),
+    ]);
+    let limit = 1;
+    while (later.has(limit)) limit += 1;
+    return limit;
+  }
+  if (backend !== "nanogpt" && backend !== "spicyapi") return Infinity;
+  try {
+    const allowLocalUrls = await shouldAllowLocalUrlsForImageConnection(baseUrl, backend);
+    if (backend === "nanogpt") {
+      const models = await nanoGPTImageModels(nanoGPTImagesUrl(baseUrl), connection.apiKey, {
+        prompt: "",
+        allowLocalUrls,
+      });
+      return models?.get(model.toLowerCase())?.maxInputImages ?? Infinity;
+    }
+    const info = await readSpicyApiJson(
+      await imageFetch(
+        buildSpicyApiUrl(baseUrl, `models/${assertSpicyApiModelId(model || SPICYAPI_IMAGE_MODELS[0]!.id)}`),
+        { headers: { Authorization: `Bearer ${connection.apiKey}` }, signal: AbortSignal.timeout(15_000) },
+        { allowLocal: allowLocalUrls },
+      ),
+      "model lookup",
+    );
+    const schema = (info as { data?: { inputSchema?: unknown } } | null)?.data?.inputSchema;
+    const probe = Array.from({ length: 16 }, () => "picture");
+    const input = buildSpicyApiImageInput(schema, { prompt: "", referenceImages: probe });
+    return Array.isArray(input.image_urls) ? input.image_urls.length : input.image_url === undefined ? 0 : 1;
+  } catch (err) {
+    logger.warn(err, "[image-gen] Could not read whether %s takes reference pictures", model || backend);
+    return Infinity;
+  }
+}
+
 /** Shown when a GIF is asked of an image connection that can't make one. */
 export const IMAGE_ANIMATION_UNSUPPORTED_MESSAGE =
   "This image connection can't make GIFs. Use GPT Image 2.6 Flare or Sunburst on an OpenAI connection.";

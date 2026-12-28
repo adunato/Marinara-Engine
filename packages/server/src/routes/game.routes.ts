@@ -568,7 +568,7 @@ import {
   type GameDynamicImagePromptRequest,
 } from "../services/game/game-asset-generation.js";
 import {
-  imageConnectionTakesReferencePicture,
+  imageConnectionReferencePictureLimit,
   readNovelAiPngSeed,
   saveImageToDisk,
 } from "../services/image/image-generation.js";
@@ -1357,15 +1357,6 @@ function sanitizeSummarizedIllustrationPrompt(raw: unknown): SummarizedIllustrat
   };
 }
 
-function fallbackSummarizedIllustrationPrompt(raw: string): SummarizedIllustrationPrompt | null {
-  const prompt = raw
-    .trim()
-    .replace(/^```(?:json)?/i, "")
-    .replace(/```$/i, "")
-    .trim();
-  return prompt.length < 40 ? null : { prompt: prompt.slice(0, MAX_ILLUSTRATION_PROMPT_CHARS) };
-}
-
 export async function buildIllustrationNarrationSummaryMessages(args: {
   promptOverridesStorage?: PromptOverridesStorage;
   illustration: SceneIllustrationRequest;
@@ -1528,12 +1519,8 @@ async function summarizeIllustrationFromNarration(
       characterAppearanceContextBlock: args.characterAppearanceContextBlock,
     });
     const raw = await requestIllustrationText(args, messages, "Game illustration narration summarizer", 3000);
-    if (!raw) return null;
-    try {
-      return sanitizeSummarizedIllustrationPrompt(parseJSON(raw));
-    } catch {
-      return fallbackSummarizedIllustrationPrompt(raw);
-    }
+    // A reply that is not the requested JSON throws here: its text may be notes that name the whole group.
+    return raw ? sanitizeSummarizedIllustrationPrompt(parseJSON(raw)) : null;
   } catch (err) {
     logger.warn(err, "[game/illustration-summarizer] Failed to describe the scene; using a plain description");
     return null;
@@ -1541,11 +1528,17 @@ async function summarizeIllustrationFromNarration(
 }
 
 async function chooseIllustrationMainCharacter(
-  args: IllustrationTextRequestArgs & { narration: string; castNames: string[]; personaName: string | null },
+  args: IllustrationTextRequestArgs & {
+    narration: string;
+    requestedMoment: string;
+    castNames: string[];
+    personaName: string | null;
+  },
 ): Promise<{ mainCharacter: string | null; reason: string | null }> {
   try {
     const messages = buildIllustrationSubjectChoiceMessages({
       narration: compactGameTurnNarration(args.narration),
+      requestedMoment: compactIllustrationContext(args.requestedMoment, 1500),
       castNames: args.castNames,
       personaName: args.personaName,
     });
@@ -1574,9 +1567,8 @@ async function prepareGameIllustration(
     useAvatarReferences: boolean;
     includeCharacterAppearance: boolean;
     characterGallery: ReturnType<typeof createCharacterGalleryStorage>;
+    /** How many pictures the image service sends to its model. With 0, a character could not match their picture. */
     referenceImageLimit: number;
-    /** False when the image service draws from the prompt alone, so a character could not match their picture. */
-    takesReferencePictures: boolean;
   },
 ) {
   const { illustration: request, meta, setupConfig, chat } = args;
@@ -1609,6 +1601,7 @@ async function prepareGameIllustration(
     ? await chooseIllustrationMainCharacter({
         ...args,
         narration,
+        requestedMoment: request.prompt,
         castNames: cast.map((member) => member.name),
         personaName,
       })
@@ -1624,13 +1617,13 @@ async function prepareGameIllustration(
     ...emptyIllustrationCharacterAssetMaps(),
     maxReferenceImages: 0,
   });
-  let outcome: string = match.kind === "cast" || match.kind === "unknown" ? "no picture" : match.kind;
-  if ((match.kind === "cast" || match.kind === "unknown") && !args.useAvatarReferences) {
+  let outcome: string = match.kind === "cast" ? "no picture" : match.kind;
+  if (match.kind === "cast" && !args.useAvatarReferences) {
     outcome = "avatar references are off";
-  } else if ((match.kind === "cast" || match.kind === "unknown") && !args.takesReferencePictures) {
+  } else if (match.kind === "cast" && args.referenceImageLimit < 1) {
     outcome = "image service takes no reference pictures";
-  } else if (match.kind === "cast" || match.kind === "unknown") {
-    const name = match.kind === "cast" ? match.member.name : match.name;
+  } else if (match.kind === "cast") {
+    const { name, key } = match.member;
     const normalized = normalizeAvatarLookupName(name);
     const maps = emptyIllustrationCharacterAssetMaps();
     const resolveAppearance = createIllustrationAppearanceResolver({
@@ -1652,15 +1645,15 @@ async function prepareGameIllustration(
         charDescriptionByName: maps.charDescriptionByName,
         charOwnerByReference: maps.charOwnerByReference,
         includeCharacterDescriptions: args.includeCharacterAppearance,
-        maxReferenceImages: Math.min(1, args.referenceImageLimit),
+        maxReferenceImages: 1,
       });
-    const partyRow = match.kind === "cast" ? libraryRows.find((row) => row.id === match.member.key) : undefined;
+    const partyRow = libraryRows.find((row) => row.id === key);
     if (partyRow) {
       await addCharacterRowIllustrationAssets(maps, partyRow, args.characterGallery, resolveAppearance);
     }
     let candidate = collect();
     if (!candidate.referenceImages.length && !partyRow) {
-      // Someone outside the party may still have a library card. Only their exact name counts: a partial match
+      // Someone the game tracks may also have a library card. Only their exact name counts: a partial match
       // could put a stranger's face in the picture. Two cards with that name are ambiguous, so neither is used.
       const sameName = libraryRows.filter(
         (row) => normalizeAvatarLookupName(readCharacterRowName(row) ?? "") === normalized,
@@ -15805,19 +15798,22 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
           useAvatarReferences,
           includeCharacterAppearance,
           characterGallery,
-          takesReferencePictures: imageConnectionTakesReferencePicture({
-            source: imgModel,
-            baseUrl: imgBaseUrl,
-            serviceHint: imgSource || imgServiceHint,
-            model: imgModel,
-            comfyWorkflow: imgComfyWorkflow,
-          }),
-          referenceImageLimit: resolveSceneIllustrationReferenceImageLimit({
-            imgSource,
-            imgModel,
-            imgBaseUrl,
-            imgService: imgServiceHint,
-          }),
+          referenceImageLimit: Math.min(
+            resolveSceneIllustrationReferenceImageLimit({
+              imgSource,
+              imgModel,
+              imgBaseUrl,
+              imgService: imgServiceHint,
+            }),
+            await imageConnectionReferencePictureLimit({
+              source: imgModel,
+              baseUrl: imgBaseUrl,
+              apiKey: imgApiKey,
+              serviceHint: imgSource || imgServiceHint,
+              model: imgModel,
+              comfyWorkflow: imgComfyWorkflow,
+            }),
+          ),
           debugLog: debugLogsEnabled ? debugLog : undefined,
         });
         resolvedIllustration = {
@@ -16185,19 +16181,22 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
             useAvatarReferences,
             includeCharacterAppearance,
             characterGallery,
-            takesReferencePictures: imageConnectionTakesReferencePicture({
-              source: imgModel,
-              baseUrl: imgBaseUrl,
-              serviceHint: imgSource || imgServiceHint,
-              model: imgModel,
-              comfyWorkflow: imgComfyWorkflow,
-            }),
-            referenceImageLimit: resolveSceneIllustrationReferenceImageLimit({
-              imgSource,
-              imgModel,
-              imgBaseUrl,
-              imgService: imgServiceHint,
-            }),
+            referenceImageLimit: Math.min(
+              resolveSceneIllustrationReferenceImageLimit({
+                imgSource,
+                imgModel,
+                imgBaseUrl,
+                imgService: imgServiceHint,
+              }),
+              await imageConnectionReferencePictureLimit({
+                source: imgModel,
+                baseUrl: imgBaseUrl,
+                apiKey: imgApiKey,
+                serviceHint: imgSource || imgServiceHint,
+                model: imgModel,
+                comfyWorkflow: imgComfyWorkflow,
+              }),
+            ),
             debugLog: debugLogsEnabled ? debugLog : undefined,
             signal: assetAbortSignal,
           });
@@ -16229,7 +16228,7 @@ export async function gameRoutes(app: FastifyInstance, options: GameRouteOptions
               imgQuality,
               // A fallback that ignores pictures would invent the character's face.
               imgFallback:
-                imageRequest.mainCharacter && imgFallback && !imageConnectionTakesReferencePicture(imgFallback)
+                imageRequest.mainCharacter && imgFallback && !(await imageConnectionReferencePictureLimit(imgFallback))
                   ? undefined
                   : imgFallback,
               styleProfiles,

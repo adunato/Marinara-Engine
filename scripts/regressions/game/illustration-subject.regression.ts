@@ -29,10 +29,16 @@ const { createConnectionsStorage } =
   await import("../../../packages/server/src/services/storage/connections.storage.js");
 const { createPromptOverridesStorage } =
   await import("../../../packages/server/src/services/storage/prompt-overrides.storage.js");
-const { matchIllustrationCharacter, orderIllustrationReferences, parseIllustrationSubjectChoice } =
-  await import("../../../packages/server/src/services/game/illustration-subject.js");
+const {
+  buildPlainIllustrationPrompt,
+  matchIllustrationCharacter,
+  orderIllustrationReferences,
+  parseIllustrationSubjectChoice,
+} = await import("../../../packages/server/src/services/game/illustration-subject.js");
 const { buildSceneIllustrationProviderPrompt } =
   await import("../../../packages/server/src/services/game/game-asset-generation.js");
+const { imageConnectionReferencePictureLimit } =
+  await import("../../../packages/server/src/services/image/image-generation.js");
 const { buildSceneAnalyzerUserPrompt } =
   await import("../../../packages/server/src/services/sidecar/scene-analyzer.js");
 const { postProcessSceneResult } = await import("../../../packages/server/src/services/sidecar/scene-postprocess.js");
@@ -45,7 +51,11 @@ const cast = [
 ];
 const kindOf = (name: string | null) => matchIllustrationCharacter(name, cast, "Sam Reed").kind;
 assert.equal(kindOf("Lyra"), "cast", "a first name finds the cast member");
+assert.equal(kindOf("Captain Lyra"), "cast", "a title does not hide a cast member");
 assert.equal(kindOf("Elena"), "unknown", "a name two people share matches neither");
+for (const stranger of ["Marcus Vane", "Lyra Vane's father", "sister of Lyra", "Elena Reed", "Marcus Reed"]) {
+  assert.equal(kindOf(stranger), "unknown", `${stranger} only shares a word with somebody else`);
+}
 assert.equal(kindOf("Sam"), "persona");
 assert.equal(kindOf("the player"), "persona");
 assert.equal(kindOf(null), "nobody");
@@ -54,6 +64,11 @@ assert.equal(matchIllustrationCharacter("Sam", [{ key: "sam", name: "Sam" }], "S
 assert.deepEqual(parseIllustrationSubjectChoice({ mainCharacter: "none" }), { mainCharacter: null, reason: null });
 assert.equal(parseIllustrationSubjectChoice({ reason: "no name given" }), null);
 
+for (const mainCharacter of ["凛", null]) {
+  const plain = buildPlainIllustrationPrompt({ mainCharacter, location: "森" });
+  assert.ok(plain.length >= 40, "the shortest plain description passes the request schema after prompt review");
+}
+
 // ── The character's picture wins over the map picture ──
 assert.deepEqual(orderIllustrationReferences("face", "map", 1), { referenceImages: ["face"], locationAttached: false });
 assert.deepEqual(orderIllustrationReferences("face", "map", 4), {
@@ -61,6 +76,19 @@ assert.deepEqual(orderIllustrationReferences("face", "map", 4), {
   locationAttached: true,
 });
 assert.deepEqual(orderIllustrationReferences(null, "map", 1), { referenceImages: ["map"], locationAttached: true });
+
+// ── How many pictures the image service passes on ──
+const comfy = (comfyWorkflow: string) =>
+  imageConnectionReferencePictureLimit({
+    source: "comfyui",
+    baseUrl: "http://127.0.0.1:1",
+    apiKey: "",
+    serviceHint: "comfyui",
+    comfyWorkflow,
+  });
+assert.equal(await comfy('{"a":"%prompt%"}'), 0);
+assert.equal(await comfy('{"a":"%reference_image%"}'), 1);
+assert.equal(await comfy('{"a":"%reference_image_01%","b":"%reference_image_name_02%"}'), 2);
 
 // ── Scene analysis asks for one name and passes one on ──
 const analyzerContext = {
@@ -120,7 +148,18 @@ const textRequests: TextRequest[] = [];
 const imageRequests: Array<{ url: string; prompt: string; reference: string | null }> = [];
 let chosen: unknown = null;
 let failDescription = false;
+let descriptionReply: string | null = null;
 const provider = createServer(async (request, response) => {
+  if (request.method === "GET") {
+    const models = [
+      { id: "no-pictures", supported_parameters: { max_input_images: 0 } },
+      { id: "one-picture", supported_parameters: { max_input_images: 1 } },
+    ];
+    const schema = request.url?.endsWith("with-picture") ? { properties: { image_url: {} } } : { properties: {} };
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ data: request.url?.includes("image-models") ? models : { inputSchema: schema } }));
+    return;
+  }
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(Buffer.from(chunk));
   const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -140,10 +179,11 @@ const provider = createServer(async (request, response) => {
     if (!isChoice && failDescription) return reply(400, { error: { message: "fixture failure" } });
     const content = isChoice
       ? JSON.stringify({ mainCharacter: chosen, reason: "fixture" })
-      : JSON.stringify({ title: "Described", prompt: "DESCRIBED courtyard in heavy rain under a broken gate." });
+      : (descriptionReply ??
+        JSON.stringify({ title: "Described", prompt: "DESCRIBED courtyard in heavy rain under a broken gate." }));
     return reply(200, { choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }] });
   }
-  const reference = body.init_images?.[0] ?? null;
+  const reference = body.init_images?.[0] ?? body.imageDataUrl ?? body.imageDataUrls?.[0] ?? null;
   imageRequests.push({
     url: request.url!,
     prompt: body.prompt,
@@ -201,6 +241,7 @@ try {
   // Not in this game, and only a partial match for the tracked "Elena Voss".
   await card("Elena Marsh", true);
   await card("Old Tomas", true);
+  await card("Marcus", true);
   writeFileSync(join(fixtureDir, "avatars", "sam.png"), face("Sam Reed"));
   const persona = await characters.createPersona("Sam Reed", "Persona", "/api/avatars/file/sam.png", {
     appearance: "PERSONA look",
@@ -290,6 +331,10 @@ try {
   assertScenery("main character without a picture, although Lyra has one");
   await send({ characters: ["Elena Voss"] });
   assertScenery("a similarly named library card is not used");
+  await send({ characters: ["Marcus"] });
+  assertScenery("an unrelated library card with the same name as somebody the game does not track");
+  await send({ characters: ["Marcus Vane"] });
+  assertScenery("a relative who shares a surname does not get Lyra's face");
   await send({ characters: ["Sam"] });
   assertScenery("the persona is never shown, although they have a picture");
   await send({});
@@ -303,7 +348,8 @@ try {
   assertShows("Lyra Vane", "the server chooses");
   assert.equal(choiceRequests().length, 1);
   assert.match(choiceRequests()[0]!.user, /never to be chosen: Sam Reed/u);
-  assert.doesNotMatch(choiceRequests()[0]!.user, /picture/u, "the model is not told who has one");
+  assert.match(choiceRequests()[0]!.user, /<requested_picture>\nORIGINAL group shot/u, "the moment that was asked for");
+  assert.doesNotMatch(choiceRequests()[0]!.user, /avatar|reference/iu, "the model is not told who has a picture");
   await send({ characters: ["Korr", "Lyra"] });
   assertShows("Lyra Vane", "several names are chosen between, not taken in order");
   assert.equal(choiceRequests().length, 1);
@@ -318,6 +364,10 @@ try {
   await send({ characters: ["Korr"] });
   assertScenery("failed description without a character");
   failDescription = false;
+  descriptionReply = "<think>ORIGINAL group: Lyra defeats Korr while the guards surround them in the courtyard";
+  await send({ characters: ["Lyra"] });
+  assertShows("Lyra Vane", "a reply that is not JSON is not drawn");
+  descriptionReply = null;
 
   // Prompt review: the preview's choice is final, and the reviewed text is not written again.
   chosen = "Lyra";
@@ -346,6 +396,22 @@ try {
   await chats.patchMetadata(chat.id, { gameImageConnectionId: textOnly.id });
   await send({ characters: ["Lyra"] });
   assertScenery("an image service that ignores pictures");
+
+  for (const [service, base] of [
+    ["nanogpt", `${origin}/v1`],
+    ["spicyapi", origin],
+  ] as const) {
+    const limitOf = (model: string) =>
+      imageConnectionReferencePictureLimit({
+        source: service,
+        baseUrl: base,
+        apiKey: "fixture",
+        serviceHint: service,
+        model,
+      });
+    assert.equal(await limitOf(service === "nanogpt" ? "no-pictures" : "fixture/no-picture"), 0, service);
+    assert.equal(await limitOf(service === "nanogpt" ? "one-picture" : "fixture/with-picture"), 1, service);
+  }
 } finally {
   await app.close();
   await new Promise<void>((resolve) => provider.close(() => resolve()));
