@@ -222,6 +222,23 @@ function buildLibraryCardParts(data: any, fallbackName = "Unknown"): { name: str
   return { name, parts };
 }
 
+/**
+ * A party member's own example dialogue, so the model hears how they talk instead of only reading
+ * about them. The GM prompt resolves macros once for the whole party, so the speaker is named here;
+ * the other side stays "Someone", or the samples would read as things the player said.
+ */
+function exampleDialoguePart(data: any, name: string): string | null {
+  const example = cardPromptText(data?.mes_example)
+    .replace(/<START>/giu, "")
+    .replace(/\{\{char\}\}/giu, () => name)
+    .replace(/\{\{user\}\}/giu, "Someone")
+    .replace(/\n\s*\n+/gu, "\n\n")
+    .trim();
+  return example
+    ? `How ${name} talks (samples from their card, not events in this story; match this style, never reuse these lines):\n${example}`
+    : null;
+}
+
 export async function injectGameGmPromptRuntime(args: {
   messages: PromptMessage[];
   chatId: string;
@@ -308,6 +325,8 @@ export async function injectGameGmPromptRuntime(args: {
         const { name, parts } = buildLibraryCardParts(pcData);
         partyNames.push(name);
         partyIdNamePairs.push({ id: pcId, name });
+        const example = exampleDialoguePart(pcData, name);
+        if (example) parts.push(example);
         appendGameCardDetails(parts, gameCardByName.get(normalizeTextForMatch(name)));
         partyCards.push({ name, card: parts.join("\n") });
       }
