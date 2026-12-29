@@ -1372,6 +1372,13 @@ const cases: RegressionCase[] = [
           narrationSummarySystemPrompt.indexOf("Read the completed turn narration"),
       );
       assert.match(narrationSummarySystemPrompt, /never invent or contradict a supplied hair color/iu);
+      // CR086: the description states the age, and never makes one up.
+      assert.match(
+        narrationSummarySystemPrompt,
+        /"child" if they are under 18, "woman" or "man" if they are 18 or older/u,
+      );
+      assert.match(narrationSummarySystemPrompt, /If no age is given, do not invent one/u);
+      assert.match(narrationSummarySystemPrompt, /child fully clothed and in a non-sexual, age-appropriate way/u);
 
       const narrationSummaryWithoutAppearance = await buildIllustrationNarrationSummaryMessages({
         illustration: {
