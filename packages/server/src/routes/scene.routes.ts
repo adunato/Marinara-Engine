@@ -6,7 +6,7 @@
 // It branches off from a conversation chat, runs as a separate
 // roleplay chat, and returns a summary memory when concluded.
 // ──────────────────────────────────────────────
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { debugJson, logger, logDebugOverride } from "../lib/logger.js";
 import { tryParseJsonRecord } from "../lib/json-repair.js";
 import { isDebugAgentsEnabled } from "../config/runtime-config.js";
@@ -47,6 +47,7 @@ import type {
   ScenePlanRequest,
   ScenePlanResponse,
   ScenePromptPreferences,
+  ScenePackageData,
   SceneFullPlan,
   ScenePackageOrigin,
 } from "@marinara-engine/shared";
@@ -153,6 +154,14 @@ function formatScenePromptPreferences(preferences: ScenePromptPreferences | null
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/** What the user asked of an empty scene, as its editable instructions. Nothing here is written by a model. */
+function emptySceneInstructions(prompt: string | undefined, preferences: ScenePromptPreferences | null): string {
+  const direction = prompt?.trim().slice(0, 2000);
+  return [direction ? `User-provided scene direction:\n${direction}` : "", formatScenePromptPreferences(preferences)]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 /** The name of a scene created without a plan. */
@@ -488,16 +497,61 @@ export async function sceneRoutes(app: FastifyInstance) {
 
   // ───────────────────────── CREATE ─────────────────────────
   // Creates a new roleplay chat for the scene. With a plan, injects description as
-  // narrator + firstMessage as character message and stores conversation history as
-  // hidden context in metadata. An empty scene (/scene) is linked and set up the same
-  // way, with no generated content and no messages.
+  // narrator + firstMessage as character message. An empty scene (/scene) is linked and
+  // set up the same way, with no generated content and no messages. The origin
+  // Conversation becomes the scene's first source chat, so replies read today's messages
+  // from it live; a package origin has no chat to read, so its history is stored instead.
   app.post<{ Body: SceneCreateRequest }>("/create", async (req, reply) => {
+    const partial: PartialScene = { chatId: null, originChatId: null, packageOrigin: null, packageData: null };
+    try {
+      return await createScene(req, reply, partial);
+    } catch (error) {
+      if (!partial.chatId) throw error;
+      logger.error(error, "[scene/create] Failed to set up scene %s", partial.chatId);
+      await discardPartialScene(partial);
+      return reply.status(500).send({ error: "Failed to create scene chat" });
+    }
+  });
+
+  /** A scene chat that exists but is not set up yet, and what may already be locked for it. */
+  type PartialScene = {
+    chatId: string | null;
+    originChatId: string | null;
+    packageOrigin: ScenePackageOrigin | null;
+    packageData: ScenePackageData | null;
+  };
+
+  /** Leave nothing behind when setup fails: no scene chat, and an origin free to start another scene. */
+  async function discardPartialScene({ chatId, originChatId, packageOrigin, packageData }: PartialScene) {
+    if (!chatId) return;
+    try {
+      if (originChatId) await releaseSceneParticipants(originChatId, chatId);
+      await chats.disconnectChat(chatId);
+      await chats.remove(chatId);
+      if (packageOrigin)
+        await releaseScenePackageOrigin(packageOrigin, { kind: "deleted", sceneChatId: chatId, data: packageData });
+    } catch (error) {
+      logger.error(error, "[scene/create] Failed to clean up partial scene %s", chatId);
+    }
+  }
+
+  async function createScene(
+    req: FastifyRequest<{ Body: SceneCreateRequest }>,
+    reply: FastifyReply,
+    partial: PartialScene,
+  ) {
     const { originChatId, connectionId, promptPresetId } = req.body;
     if (req.body.intent !== undefined && req.body.intent !== "planned" && req.body.intent !== "empty")
       return reply.status(400).send({ error: "Invalid scene intent" });
     const planned = req.body.intent === "empty" ? null : req.body;
     if (!planned && ("plan" in req.body || "packageOrigin" in req.body || "packageData" in req.body))
       return reply.status(400).send({ error: "An empty scene starts from a Conversation and has no plan" });
+    const emptyRequest = req.body.intent === "empty" ? req.body : null;
+    if (emptyRequest?.prompt !== undefined && typeof emptyRequest.prompt !== "string")
+      return reply.status(400).send({ error: "Scene direction must be text" });
+    const emptyPreferences = normalizeScenePromptPreferences(emptyRequest?.promptPreferences);
+    if (emptyRequest?.promptPreferences && !emptyPreferences)
+      return reply.status(400).send({ error: "Invalid scene writing preferences" });
     const plan = planned?.plan;
     const initiatorCharId = planned?.initiatorCharId ?? null;
     const packageData = parseScenePackageData(planned?.packageData);
@@ -543,7 +597,8 @@ export async function sceneRoutes(app: FastifyInstance) {
     // An empty scene has no plan to rate it, so it gets content rules only from the game it started from.
     const originHasGameRules = originGameSetup(originMetadata) !== null;
     const guidelines = plan || originHasGameRules ? sceneGuidelines(plan?.rating, originMetadata) : "";
-    const finalSystemPrompt = [plan?.systemPrompt, guidelines].filter(Boolean).join("\n");
+    const instructions = plan ? plan.systemPrompt : emptySceneInstructions(emptyRequest?.prompt, emptyPreferences);
+    const finalSystemPrompt = [instructions, guidelines].filter(Boolean).join("\n");
 
     // Create the roleplay chat
     const sceneChat = await chats.create({
@@ -560,6 +615,11 @@ export async function sceneRoutes(app: FastifyInstance) {
     });
 
     if (!sceneChat) return reply.status(500).send({ error: "Failed to create scene chat" });
+    partial.chatId = sceneChat.id;
+    partial.originChatId = origin.chat?.id ?? null;
+    partial.packageOrigin = origin.packageOrigin;
+    partial.packageData = packageData;
+    if (origin.chat) await chats.replaceContextSources(sceneChat.id, [origin.chat.id]);
 
     // A scene is a new Roleplay chat, so it starts from the starred Roleplay settings profile, as a new Roleplay
     // chat does. The connection is the profile's unless the request named one; a prompt preset picked for the
@@ -574,9 +634,9 @@ export async function sceneRoutes(app: FastifyInstance) {
       });
     }
 
-    // Build conversation transcript as hidden context (NOT displayed), for planned scenes only
+    // Build conversation transcript as hidden context (NOT displayed). A Conversation is read live as a source chat instead.
     let historyText = "";
-    if (plan) {
+    if (origin.packageOrigin) {
       const { personaName } = await buildPersonaContext(
         chars,
         origin.personaId,
@@ -609,7 +669,9 @@ export async function sceneRoutes(app: FastifyInstance) {
             sceneDescription: plan.description,
             sceneScenario: plan.scenario,
             sceneBackground: plan.background ?? null,
-            sceneConversationContext: [origin.notes, historyText].filter(Boolean).join("\n\n"),
+            ...(origin.packageOrigin
+              ? { sceneConversationContext: [origin.notes, historyText].filter(Boolean).join("\n\n") }
+              : {}),
             sceneRelationshipHistory: plan.relationshipHistory || null,
             ...(plan.background ? { background: plan.background } : {}),
           }
@@ -732,7 +794,7 @@ export async function sceneRoutes(app: FastifyInstance) {
       description: plan.description,
       background: plan.background ?? null,
     } satisfies SceneCreateResponse;
-  });
+  }
 
   // ───────────────────────── CONCLUDE ─────────────────────────
   // Generates a summary of the scene, injects it as a permanent memory
@@ -1023,6 +1085,14 @@ export async function sceneRoutes(app: FastifyInstance) {
         ...parseMetadata(newChat),
         ...buildRoleplayForkMetadata(sceneMeta),
       });
+      // The scene reads its Conversation through its source chats, so the copy keeps them.
+      if (includePreSceneSummary) {
+        const sources = await chats.listContextSources(sceneChatId);
+        await chats.replaceContextSources(
+          newChat.id,
+          sources.map((source) => source.sourceChatId),
+        );
+      }
 
       const copiedMessages: Array<{
         role: "user" | "assistant" | "system" | "narrator";

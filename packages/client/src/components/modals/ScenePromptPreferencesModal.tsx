@@ -18,6 +18,8 @@ interface ScenePromptPreferencesModalProps {
   initialPreferences: ScenePromptPreferences;
   sourceLabel?: string | null;
   chatId?: string;
+  /** False for a scene that starts empty, with no plan written from these preferences. */
+  planned?: boolean;
   onSubmit: (preferences: ScenePromptPreferences) => void;
   onCancel?: () => void;
 }
@@ -40,6 +42,7 @@ export function ScenePromptPreferencesModal({
   initialPreferences,
   sourceLabel,
   chatId,
+  planned = true,
   onSubmit,
   onCancel,
 }: ScenePromptPreferencesModalProps) {
@@ -141,7 +144,11 @@ export function ScenePromptPreferencesModal({
             }
             className={SHEET_BUTTON_PRIMARY}
           >
-            {localizeUi("ui.modals.scenepromptpreferencesmodal.planScene")}
+            {localizeUi(
+              planned
+                ? "ui.modals.scenepromptpreferencesmodal.planScene"
+                : "ui.modals.scenepromptpreferencesmodal.createScene",
+            )}
           </button>
           <button type="button" onClick={handleClose} className={SHEET_BUTTON_QUIET}>
             {localizeUi("chat.delete.dialog.cancel")}
@@ -157,7 +164,11 @@ export function ScenePromptPreferencesModal({
               : localizeUi("ui.modals.scenepromptpreferencesmodal.startAScene")}
           </p>
           <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">
-            {localizeUi("ui.modals.scenepromptpreferencesmodal.pickTheWritingShapeBeforeMarinaraPlansTheScene")}
+            {localizeUi(
+              planned
+                ? "ui.modals.scenepromptpreferencesmodal.pickTheWritingShapeBeforeMarinaraPlansTheScene"
+                : "ui.modals.scenepromptpreferencesmodal.savedAsEditableSceneInstructions",
+            )}
           </p>
         </div>
 
@@ -197,7 +208,7 @@ export function ScenePromptPreferencesModal({
                   }
                   className="accent-[var(--primary)]"
                 />
-                {localizeUi("scene.setup.automaticParticipants")}
+                {localizeUi(planned ? "scene.setup.automaticParticipants" : "scene.setup.allParticipants")}
               </label>
               {participantCharacterIds !== undefined && (
                 <div className="max-h-44 overflow-y-auto">
@@ -309,7 +320,11 @@ export function ScenePromptPreferencesModal({
             onChange={(event) => setExtraInstructions(event.target.value)}
             maxLength={2000}
             rows={4}
-            placeholder={localizeUi("ui.modals.scenepromptpreferencesmodal.optionalNotesForTheGeneratedScenePrompt")}
+            placeholder={localizeUi(
+              planned
+                ? "ui.modals.scenepromptpreferencesmodal.optionalNotesForTheGeneratedScenePrompt"
+                : "ui.modals.scenepromptpreferencesmodal.optionalNotesForTheSceneInstructions",
+            )}
             className="min-h-24 w-full resize-y rounded-lg border border-[var(--border)] bg-[var(--secondary)] p-3 text-sm leading-relaxed text-[var(--foreground)] outline-none max-sm:text-base placeholder:text-[var(--muted-foreground)]/50 focus:border-[var(--primary)]/45 focus:ring-1 focus:ring-[var(--primary)]/25"
           />
         </label>

@@ -179,6 +179,10 @@ export interface EmptySceneCreateRequest extends SceneCreateOptions {
   intent: "empty";
   /** The conversation chat to branch from. */
   originChatId: string;
+  /** The user's own direction, kept in the scene's editable instructions. */
+  prompt?: string;
+  /** Writing preferences, kept in the scene's editable instructions. */
+  promptPreferences?: Pick<ScenePromptPreferences, "pov" | "tense" | "extraInstructions"> | null;
 }
 
 /** Request body for POST /scene/create. */

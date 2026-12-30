@@ -8,7 +8,7 @@ import { impersonateResultsGoToDraft } from "../stores/impersonate-draft.store";
 import { useConversationGamesStore } from "../stores/conversation-games.store";
 import { useGalleryStore } from "../stores/gallery.store";
 import { toast } from "sonner";
-import { startEmptyScene } from "./scene-generation";
+import { requestScenePromptPreferences, startEmptyScene } from "./scene-generation";
 import { isMessageHidden } from "./message-visibility";
 import { rollWithPersonalExtensionDiceFormats } from "./personal-extension-dice-formats";
 export { isMessageHidden } from "./message-visibility";
@@ -1349,13 +1349,16 @@ const COMMANDS: SlashCommand[] = [
     name: "scene",
     aliases: ["rp"],
     description: "Start an empty roleplay scene branching from this conversation",
-    usage: "/scene",
+    usage: "/scene [description (optional)]",
     local: true,
     async execute(args, ctx) {
-      if (args.trim()) return { handled: true, feedback: "Usage: /scene" };
+      const preferences = await requestScenePromptPreferences(null, ctx.chatId, false);
+      if (!preferences) return { handled: true };
 
       await startEmptyScene({
         chatId: ctx.chatId,
+        prompt: args.trim(),
+        preferences,
         onCreated: () => {
           // Invalidate chats so the new scene appears in the sidebar.
           ctx.invalidate();
