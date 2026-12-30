@@ -51,6 +51,7 @@ import { builtinEmbeddingService } from "./services/sidecar/builtin-embedding.se
 import { builtinTtsService } from "./services/sidecar/builtin-tts.service.js";
 import { startServerAutonomousScheduler } from "./services/conversation/server-autonomous-scheduler.service.js";
 import { createMultiplayerAutonomyAdapter, type MultiplayerAutonomyService } from "./services/multiplayer/autonomy.js";
+import { startCharacterDailyMemoryScheduler } from "./services/character-daily-memories/scheduler.service.js";
 import { preparePersonalExtensionTrust } from "./services/setup/personal-extension-trust.js";
 import { personalServerExtensionRuntime } from "./services/extensions/personal-server-extension-runtime.js";
 import { runWithGenerationFallbackNotifier } from "./services/generation/fallback-notification.js";
@@ -406,6 +407,8 @@ export async function buildApp(https?: { cert: Buffer; key: Buffer }) {
       () => (app as unknown as { multiplayer?: MultiplayerAutonomyService }).multiplayer,
     ),
   );
+
+  startCharacterDailyMemoryScheduler(app);
 
   // Expired trash in chats that are never reopened still needs to be removed.
   // Cold trash shards load only when expired; wait for active cleanup before closing the DB.

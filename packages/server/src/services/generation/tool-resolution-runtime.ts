@@ -1,6 +1,7 @@
 import { currentRoomGeneration, roomGenerationMetadata, roomToolAllowed } from "../multiplayer/generation-policy.js";
 import {
   BUILT_IN_TOOLS,
+  CHARACTER_DAILY_MEMORY_DEFAULTS,
   DEFAULT_AGENT_TOOLS,
   customAgentHasCapability,
   parseLorebookWriterOrder,
@@ -24,6 +25,7 @@ import {
 import { resolveSpotifyCredentials, spotifyHasScope } from "../spotify/spotify.service.js";
 import { logger } from "../../lib/logger.js";
 import { semanticShortlistLorebookEntries, type LorebookEmbeddingOptions } from "../lorebook/embeddings.js";
+import type { DB } from "../../db/connection.js";
 import {
   agentWriteApprovalRequired,
   buildLorebookWriteApprovalProposal,
@@ -43,6 +45,11 @@ import {
   getZonedDateParts,
   resolveConversationTimeZone,
 } from "../conversation/timezone.js";
+import {
+  createCharacterDailyMemoryRetrievalService,
+  buildCharacterDailyMemoryConversationQuery,
+} from "../character-daily-memories/retrieval.service.js";
+import { createCharacterDailyMemoriesStorage } from "../storage/character-daily-memories.storage.js";
 
 const LORE_SEARCH_MIN_SIMILARITY = 0.25;
 const HOME_WIDGET_PUBLISH_TOOL_NAME = "home_widget_publish";
@@ -63,6 +70,15 @@ type CustomToolsStore = {
 };
 
 type ChatsStore = {
+  listMessages(chatId: string): Promise<
+    Array<{
+      role: string;
+      content: string;
+      characterId?: string | null;
+      extra: string;
+      createdAt: string;
+    }>
+  >;
   getMessage(id: string): Promise<{ id: string; chatId: string; role: string } | null>;
   updateMessageContent(id: string, content: string): Promise<unknown>;
   patchMetadata(
@@ -93,6 +109,7 @@ type AgentsStore = {
 };
 
 export type ResolveGenerationToolsArgs = {
+  db: DB;
   requestBody: Record<string, unknown>;
   chatId: string;
   chatMetadata: Record<string, unknown>;
@@ -868,6 +885,7 @@ async function attachSpotifyCurrentPlaybackContext(args: {
 
 async function resolveToolRuntime(
   {
+    db,
     requestBody,
     chatId,
     chatMetadata,
@@ -1106,6 +1124,31 @@ async function resolveToolRuntime(
     gameState,
   };
   const agentHiddenContext = buildCustomToolHiddenContext(hiddenContextArgs);
+
+  const characterDailyMemoryId = promptCharacterIds.length === 1 ? (promptCharacterIds[0] ?? null) : null;
+  const characterDailyMemoryStorage = createCharacterDailyMemoriesStorage(db);
+  const characterDailyMemoryRetrieval = createCharacterDailyMemoryRetrievalService({
+    db,
+    storage: characterDailyMemoryStorage,
+  });
+  const searchCharacterDailyMemoriesForTools = characterDailyMemoryId
+    ? async () => {
+        const settings = await characterDailyMemoryStorage.getSettings(characterDailyMemoryId);
+        const messages = await chats.listMessages(chatId);
+        const query = buildCharacterDailyMemoryConversationQuery(
+          messages,
+          characterDailyMemoryId,
+          settings?.retrievalMessageCount ?? CHARACTER_DAILY_MEMORY_DEFAULTS.retrievalMessageCount,
+        );
+        if (!query) return { available: true, days: [] };
+        return characterDailyMemoryRetrieval.searchForCharacter({
+          characterId: characterDailyMemoryId,
+          query,
+          caller: "tools",
+        });
+      }
+    : undefined;
+
   const baseToolExecutionContext: ToolExecutionContext = {
     chatId,
     gameState: gameState ? (gameState as Record<string, unknown>) : undefined,
@@ -1117,6 +1160,7 @@ async function resolveToolRuntime(
     spotify: spotifyCreds,
     spotifyRepeatAfterPlay: gameSpotifyMusicEnabled ? "track" : undefined,
     searchLorebook: (query, category) => searchLorebookForTools(query, category, agentContext.chatMode === "game"),
+    searchCharacterDailyMemories: searchCharacterDailyMemoriesForTools,
     chatMeta: chatMetadata,
     onUpdateMetadata: updateChatMetadataForTools,
   };

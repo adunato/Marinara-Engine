@@ -42,6 +42,7 @@ import {
   type SymbolDiceRollResult,
   skillCheckSymbolText,
   SPOTIFY_RECENT_TRACK_HISTORY_LIMIT,
+  type CharacterDailyMemoryDayGroup,
 } from "@marinara-engine/shared";
 import { symbolDiceResolution } from "../game/dice.service.js";
 
@@ -166,6 +167,22 @@ export type LorebookSearchFn = (
   category?: string | null,
 ) => Promise<Array<{ name: string; content: string; tag: string; keys: string[] }>>;
 
+export type CharacterDailyMemorySearchFn = (query: string) => Promise<unknown>;
+
+export interface CharacterDailyMemoryToolResult {
+  available: boolean;
+  days: CharacterDailyMemoryDayGroup[];
+  diagnostics?: {
+    caller: string;
+    scopeKind: string;
+    available: boolean;
+    candidateCount: number;
+    eligibleCount: number;
+    returnedCount: number;
+    policyVersion: string;
+  };
+}
+
 /** Lorebook writer function injected from the route layer. */
 export type SaveLorebookEntryFn = (entry: {
   name: string;
@@ -283,6 +300,8 @@ export interface ToolExecutionContext {
   onUpdateMetadata?: (patch: MetadataPatchInput) => Promise<MetadataPatch>;
   customTools?: CustomToolDef[];
   searchLorebook?: LorebookSearchFn;
+  /** Host-bound Character Daily Memory retrieval. */
+  searchCharacterDailyMemories?: CharacterDailyMemorySearchFn;
   saveLorebookEntry?: SaveLorebookEntryFn;
   replaceChatMessageContent?: ReplaceChatMessageContentFn;
   spotify?: SpotifyCredentials;
@@ -408,6 +427,8 @@ async function executeBuiltInTool(
       return triggerEvent(args);
     case "search_lorebook":
       return searchLorebook(args, context?.searchLorebook);
+    case "search_character_daily_memories":
+      return searchCharacterDailyMemories(args, context?.searchCharacterDailyMemories);
     case "web_search":
       return webSearch(args);
     case "web_fetch":
@@ -445,6 +466,71 @@ async function executeBuiltInTool(
       };
     }
   }
+}
+
+async function searchCharacterDailyMemories(
+  args: Record<string, unknown>,
+  search?: CharacterDailyMemorySearchFn,
+): Promise<unknown> {
+  if (!search) return { error: "Character Daily Memory retrieval is unavailable" };
+  if (typeof args.query !== "string" || !args.query.trim()) return { error: "A non-empty query is required" };
+  try {
+    const result = await search(args.query.trim());
+    return result &&
+      typeof result === "object" &&
+      "available" in result &&
+      (result as { available?: unknown }).available === false
+      ? { error: "Character Daily Memory retrieval is unavailable" }
+      : projectCharacterDailyMemorySearchResult(result);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Character Daily Memory retrieval failed" };
+  }
+}
+
+/**
+ * Keep retrieval implementation details out of the model context. The Preview UI
+ * continues to receive the full retrieval service result; this projection applies
+ * only to the built-in tool response sent back to an LLM.
+ */
+export function projectCharacterDailyMemorySearchResult(result: unknown): unknown {
+  if (!isJsonRecord(result) || !Array.isArray(result.days)) return result;
+  const days = result.days.flatMap((day): CharacterDailyMemoryDayGroup[] => {
+    if (!isJsonRecord(day) || typeof day.date !== "string" || !Array.isArray(day.memories)) return [];
+    const memories = day.memories.flatMap((memory) => {
+      if (!isJsonRecord(memory) || typeof memory.text !== "string" || typeof memory.importance !== "number") return [];
+      if (!Number.isInteger(memory.importance) || memory.importance < 1 || memory.importance > 5) return [];
+      return [{ text: memory.text, importance: memory.importance }];
+    });
+    return [{ date: day.date, memories }];
+  });
+
+  const projected: CharacterDailyMemoryToolResult = {
+    available: result.available !== false,
+    days,
+  };
+  if (isJsonRecord(result.diagnostics)) {
+    const diagnostics = result.diagnostics;
+    if (
+      typeof diagnostics.caller === "string" &&
+      typeof diagnostics.scopeKind === "string" &&
+      typeof diagnostics.available === "boolean" &&
+      typeof diagnostics.candidateCount === "number" &&
+      typeof diagnostics.eligibleCount === "number" &&
+      typeof diagnostics.returnedCount === "number" &&
+      typeof diagnostics.policyVersion === "string"
+    ) {
+      projected.diagnostics = {
+        caller: diagnostics.caller,
+        scopeKind: diagnostics.scopeKind,
+        available: diagnostics.available,
+        candidateCount: diagnostics.candidateCount,
+        eligibleCount: diagnostics.eligibleCount,
+        returnedCount: diagnostics.returnedCount,
+        policyVersion: diagnostics.policyVersion,
+      };
+    }
+  }
+  return projected;
 }
 
 // ── Custom Tool Execution ──
