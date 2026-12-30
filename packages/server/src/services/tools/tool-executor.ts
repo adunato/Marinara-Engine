@@ -166,6 +166,8 @@ export type LorebookSearchFn = (
   category?: string | null,
 ) => Promise<Array<{ name: string; content: string; tag: string; keys: string[] }>>;
 
+export type CharacterDailyMemorySearchFn = (query: string) => Promise<unknown>;
+
 /** Lorebook writer function injected from the route layer. */
 export type SaveLorebookEntryFn = (entry: {
   name: string;
@@ -283,6 +285,8 @@ export interface ToolExecutionContext {
   onUpdateMetadata?: (patch: MetadataPatchInput) => Promise<MetadataPatch>;
   customTools?: CustomToolDef[];
   searchLorebook?: LorebookSearchFn;
+  /** Host-bound Character Daily Memory retrieval. */
+  searchCharacterDailyMemories?: CharacterDailyMemorySearchFn;
   saveLorebookEntry?: SaveLorebookEntryFn;
   replaceChatMessageContent?: ReplaceChatMessageContentFn;
   spotify?: SpotifyCredentials;

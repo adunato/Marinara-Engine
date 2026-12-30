@@ -7814,6 +7814,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
           updateChatMetadataForTools,
           finalizeLorebookWrites,
         } = await resolveGenerationTools({
+          db: app.db,
           requestBody: input as Record<string, unknown>,
           // A message-box draft runs no tools, so nothing changes before it is sent.
           nativeToolsAvailable:
