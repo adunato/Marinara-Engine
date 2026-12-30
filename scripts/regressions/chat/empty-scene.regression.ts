@@ -129,6 +129,17 @@ try {
   assert.deepEqual(await sourcesOf(plannedChat.id), [plannedOrigin.id]);
   const clone = await api("POST", "/api/scene/fork", { sceneChatId: plannedChat.id, mode: "clone" });
   assert.deepEqual(await sourcesOf(clone.chatId), [plannedOrigin.id], "A cloned scene keeps its source chats");
+
+  // A Game is a source chat like a Conversation.
+  const game = await api("POST", "/api/chats", { name: "Game", mode: "game", characterIds: ids });
+  const gameScene = await api("POST", "/api/scene/create", {
+    originChatId: game.id,
+    initiatorCharId: null,
+    plan: { name: "Tower", description: "A tower.", firstMessage: "Look up.", systemPrompt: "Write a scene." },
+  });
+  const gameSceneChat = await api("GET", `/api/chats/${gameScene.chatId}`);
+  assert.equal("sceneConversationContext" in gameSceneChat.metadata, false);
+  assert.deepEqual(await sourcesOf(gameSceneChat.id), [game.id]);
   console.log("Empty scenes start linked and without generated content.");
 } finally {
   await app.close();

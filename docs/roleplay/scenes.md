@@ -69,7 +69,7 @@ When the AI plans a scene, it rates it **SFW** or **NSFW** from what the scene i
 
 ## Scenes and connected chats
 
-A scene reads today's messages from the Conversation it started from. That Conversation is the first entry in the scene's **Chat Settings → Source Chats**, where you can remove it or add other chats. See [Source Chats](../chats/connected-chats.md#source-chats). It works in one direction, so the Conversation does not read the scene. Clones and converted scenes keep the same source chats.
+A scene reads today's messages from the chat it started from. That chat is the first entry in the scene's **Chat Settings → Source Chats**, where you can remove it or add other chats. See [Source Chats](../chats/connected-chats.md#source-chats). It works in one direction, so that chat does not read the scene. Clones and converted scenes keep the same source chats.
 
 A scene still ignores the short steering notes a connected conversation can send to a linked Roleplay. For an ongoing two-way link between a conversation and a roleplay, use a connected chat. See [Connecting a Conversation to a Roleplay or Game](../chats/connected-chats.md).
 
