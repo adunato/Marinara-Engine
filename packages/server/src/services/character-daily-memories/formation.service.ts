@@ -7,6 +7,7 @@ import type { CharacterDailyMemoryWindow, CharacterDailyMemoryRunSource } from "
 import { and, asc, eq } from "../../db/file-query.js";
 import type { DB } from "../../db/connection.js";
 import { characters, chats, messages } from "../../db/schema/index.js";
+import { logger } from "../../lib/logger.js";
 import { now } from "../../utils/id-generator.js";
 import { getLocalSidecarProvider, LOCAL_SIDECAR_MODEL } from "../llm/local-sidecar.js";
 import { createLLMProvider } from "../llm/provider-registry.js";
@@ -33,6 +34,42 @@ type SourceMessage = {
   createdAt: string;
 };
 type FormationSource = { id: string; name: string; firstEligibleMessageAt: string; messages: SourceMessage[] };
+
+type FormationDiagnosticIds = {
+  characterId: string;
+  dayId?: string;
+  runId: string;
+  runSourceId?: string;
+  sourceConversationId?: string;
+};
+
+async function withFormationStage<T>(ids: FormationDiagnosticIds, stage: string, action: () => Promise<T>): Promise<T> {
+  try {
+    const result = await action();
+    logger.info({ ...ids, stage, outcome: "success" }, "[character-daily-memory] formation stage completed");
+    return result;
+  } catch (error) {
+    logger.warn(
+      {
+        ...ids,
+        stage,
+        outcome: "failed",
+        error: { type: error instanceof Error ? error.name : typeof error },
+      },
+      "[character-daily-memory] formation stage failed",
+    );
+    throw error;
+  }
+}
+
+function logFormationOutcome(ids: FormationDiagnosticIds, outcome: string): void {
+  const diagnostic = { ...ids, stage: "run-finalization", outcome };
+  if (outcome === "failed" || outcome === "partial") {
+    logger.warn(diagnostic, "[character-daily-memory] formation run outcome");
+    return;
+  }
+  logger.info(diagnostic, "[character-daily-memory] formation run outcome");
+}
 
 function parseJsonObject(value: unknown): Record<string, unknown> {
   if (typeof value !== "string") return {};
@@ -259,6 +296,7 @@ export function createCharacterDailyMemoryFormationService(args: { db: DB; stora
 
   async function processSource(
     characterId: string,
+    dayId: string,
     runId: string,
     source: CharacterDailyMemoryRunSource,
     targetName: string,
@@ -266,69 +304,108 @@ export function createCharacterDailyMemoryFormationService(args: { db: DB; stora
     prompt: string,
     window: CharacterDailyMemoryWindow,
   ) {
-    const sourceData = (await discoverCharacterDailyMemorySources(args.db, characterId, window)).find(
-      (item) => item.id === source.sourceConversationId,
+    const ids: FormationDiagnosticIds = {
+      characterId,
+      dayId,
+      runId,
+      runSourceId: source.id,
+      sourceConversationId: source.sourceConversationId,
+    };
+    const sourceData = await withFormationStage(ids, "source-discovery", async () =>
+      (await discoverCharacterDailyMemorySources(args.db, characterId, window)).find(
+        (item) => item.id === source.sourceConversationId,
+      ),
     );
     if (!sourceData) {
-      await storage.updateRunSource(
-        source.id,
-        { status: "empty", attempts: source.attempts + 1, lastError: null, nextRetryAt: null },
-        characterId,
+      await withFormationStage(ids, "source-status-empty", () =>
+        storage.updateRunSource(
+          source.id,
+          { status: "empty", attempts: source.attempts + 1, lastError: null, nextRetryAt: null },
+          characterId,
+        ),
       );
       return "empty" as const;
     }
-    const transcript = await buildCharacterDailyMemoryTranscript({ db: args.db, characterId, source: sourceData });
-    await storage.updateRunSource(
-      source.id,
-      { status: "running", attempts: source.attempts + 1, lastError: null, nextRetryAt: null },
-      characterId,
+
+    const transcript = await withFormationStage(ids, "transcript-build", () =>
+      buildCharacterDailyMemoryTranscript({ db: args.db, characterId, source: sourceData }),
     );
+    await withFormationStage(ids, "source-status-running", () =>
+      storage.updateRunSource(
+        source.id,
+        { status: "running", attempts: source.attempts + 1, lastError: null, nextRetryAt: null },
+        characterId,
+      ),
+    );
+
     try {
-      const result = await formation.provider.chatComplete(
-        [
+      const result = await withFormationStage(ids, "model-call", () =>
+        formation.provider.chatComplete(
+          [
+            {
+              role: "system",
+              content: `${prompt}\n\nTarget character: ${targetName} (ID: ${characterId}). Return JSON only in the shape {"memories":[{"text":"...","importance":1}]}.`,
+            },
+            { role: "user", content: transcript },
+          ],
           {
-            role: "system",
-            content: `${prompt}\n\nTarget character: ${targetName} (ID: ${characterId}). Return JSON only in the shape {"memories":[{"text":"...","importance":1}]}.`,
+            model: formation.model,
+            responseFormat: { type: "json_object" },
+            temperature: 0.2,
+            stream: false,
           },
-          { role: "user", content: transcript },
-        ],
-        { model: formation.model, responseFormat: { type: "json_object" }, temperature: 0.2, stream: false },
+        ),
       );
-      const output = parseCharacterDailyMemoryFormationOutput(parseJsonObject(result.content));
+      const output = await withFormationStage(ids, "output-parse", async () =>
+        parseCharacterDailyMemoryFormationOutput(parseJsonObject(result.content)),
+      );
+      const runDay = await withFormationStage(ids, "run-day-lookup", async () => {
+        const currentRun = await storage.getRun(runId, characterId);
+        if (!currentRun) throw new Error("Daily memory run was not found while persisting a memory");
+        return currentRun.dayId;
+      });
       for (const memory of output.memories) {
-        const embedding = await embedCharacterDailyMemoryText(args.db, memory.text, formation.connectionId);
-        await storage.createMemory(
-          {
+        const embedding = await withFormationStage(ids, "embedding", () =>
+          embedCharacterDailyMemoryText(args.db, memory.text, formation.connectionId),
+        );
+        await withFormationStage(ids, "memory-persistence", () =>
+          storage.createMemory(
+            {
+              characterId,
+              dayId: runDay,
+              runId,
+              runSourceId: source.id,
+              origin: "formed",
+              sourceConversationId: source.sourceConversationId,
+              sourceConversationName: source.sourceConversationName,
+              text: memory.text,
+              importance: memory.importance,
+              embedding: embedding?.embedding ?? null,
+              embeddingSpaceId: embedding?.embeddingSpaceId ?? null,
+            },
             characterId,
-            dayId: (await storage.getRun(runId, characterId))!.dayId,
-            runId,
-            runSourceId: source.id,
-            origin: "formed",
-            sourceConversationId: source.sourceConversationId,
-            sourceConversationName: source.sourceConversationName,
-            text: memory.text,
-            importance: memory.importance,
-            embedding: embedding?.embedding ?? null,
-            embeddingSpaceId: embedding?.embeddingSpaceId ?? null,
-          },
-          characterId,
+          ),
         );
       }
-      await storage.updateRunSource(
-        source.id,
-        { status: output.memories.length ? "success" : "empty", lastError: null, nextRetryAt: null },
-        characterId,
+      await withFormationStage(ids, "source-status-final", () =>
+        storage.updateRunSource(
+          source.id,
+          { status: output.memories.length ? "success" : "empty", lastError: null, nextRetryAt: null },
+          characterId,
+        ),
       );
       return output.memories.length ? ("success" as const) : ("empty" as const);
     } catch (error) {
-      await storage.updateRunSource(
-        source.id,
-        {
-          status: "failed",
-          lastError: error instanceof Error ? error.message : "Formation failed",
-          nextRetryAt: new Date(Date.now() + 60_000).toISOString(),
-        },
-        characterId,
+      await withFormationStage(ids, "source-status-failed", () =>
+        storage.updateRunSource(
+          source.id,
+          {
+            status: "failed",
+            lastError: error instanceof Error ? error.message : "Formation failed",
+            nextRetryAt: new Date(Date.now() + 60_000).toISOString(),
+          },
+          characterId,
+        ),
       );
       return "failed" as const;
     }
@@ -372,6 +449,7 @@ export function createCharacterDailyMemoryFormationService(args: { db: DB; stora
       if (!run) throw new Error("Daily memory run was not found");
       const day = await storage.getDay(run.dayId, characterId);
       if (!day) throw new Error("Daily memory day was not found");
+      const runIds: FormationDiagnosticIds = { characterId: day.characterId, dayId: day.id, runId: run.id };
       const targetRows = await args.db
         .select({ data: characters.data })
         .from(characters)
@@ -380,27 +458,37 @@ export function createCharacterDailyMemoryFormationService(args: { db: DB; stora
       const settings = await storage.getSettings(characterId ?? day.characterId);
       const formation = await resolveFormationConnection(args.db, settings?.formationConnectionId);
       if (!formation) {
-        await storage.updateRun(run.id, { status: "failed" }, day.characterId);
-        if (activate) await storage.setActiveRun(day.id, run.id, "failed", day.characterId);
-        return storage.getDay(day.id, day.characterId);
+        await withFormationStage(runIds, "run-status-failed-no-connection", () =>
+          storage.updateRun(run.id, { status: "failed" }, day.characterId),
+        );
+        if (activate)
+          await withFormationStage(runIds, "day-active-run-status", () =>
+            storage.setActiveRun(day.id, run.id, "failed", day.characterId),
+          );
+        logFormationOutcome(runIds, "failed");
+        return withFormationStage(runIds, "day-read-after-finalization", () => storage.getDay(day.id, day.characterId));
       }
-      await storage.updateRun(
-        run.id,
-        {
-          status: "running",
-          startedAt: run.startedAt ?? now(),
-          connectionId: formation.connectionId,
-          model: formation.model,
-        },
-        day.characterId,
+      await withFormationStage(runIds, "run-status-running", () =>
+        storage.updateRun(
+          run.id,
+          {
+            status: "running",
+            startedAt: run.startedAt ?? now(),
+            connectionId: formation.connectionId,
+            model: formation.model,
+          },
+          day.characterId,
+        ),
       );
-      const sources = await storage.listRunSources(run.id, day.characterId);
+      const sources = await withFormationStage(runIds, "run-sources-read", () =>
+        storage.listRunSources(run.id, day.characterId),
+      );
       const prompt =
         settings?.formationPrompt?.trim() ||
         "Review this Conversation for the target character and return nuanced memories when warranted.";
       for (const source of sources) {
         if (source.status === "success" || source.status === "empty") continue;
-        await processSource(day.characterId, run.id, source, targetName, formation, prompt, {
+        await processSource(day.characterId, day.id, run.id, source, targetName, formation, prompt, {
           dayKey: day.dayKey,
           windowStartAt: day.windowStartAt,
           windowEndAt: day.windowEndAt,
@@ -408,11 +496,15 @@ export function createCharacterDailyMemoryFormationService(args: { db: DB; stora
           handoverTime: day.handoverTime,
         });
       }
-      const finalSources = await storage.listRunSources(run.id, day.characterId);
+      const finalSources = await withFormationStage(runIds, "run-sources-final-read", () =>
+        storage.listRunSources(run.id, day.characterId),
+      );
       const failed = finalSources.some(
         (source) => source.status === "failed" || source.status === "pending" || source.status === "running",
       );
-      const memories = await storage.listMemories(day.characterId, { runId: run.id });
+      const memories = await withFormationStage(runIds, "run-memories-final-read", () =>
+        storage.listMemories(day.characterId, { runId: run.id }),
+      );
       const status = failed
         ? finalSources.some((source) => ["success", "empty"].includes(source.status))
           ? "partial"
@@ -420,9 +512,15 @@ export function createCharacterDailyMemoryFormationService(args: { db: DB; stora
         : memories.length
           ? "complete"
           : "empty";
-      await storage.updateRun(run.id, { status, completedAt: failed ? null : now() }, day.characterId);
-      if (activate) await storage.setActiveRun(day.id, day.activeRunId ?? run.id, status, day.characterId);
-      return storage.getDay(day.id, day.characterId);
+      await withFormationStage(runIds, "run-final-status-update", () =>
+        storage.updateRun(run.id, { status, completedAt: failed ? null : now() }, day.characterId),
+      );
+      if (activate)
+        await withFormationStage(runIds, "day-active-run-final-status", () =>
+          storage.setActiveRun(day.id, day.activeRunId ?? run.id, status, day.characterId),
+        );
+      logFormationOutcome(runIds, status);
+      return withFormationStage(runIds, "day-read-after-finalization", () => storage.getDay(day.id, day.characterId));
     },
     async retryRunSource(runSourceId: string, characterId: string) {
       const source = await storage.getRunSource(runSourceId, characterId);
