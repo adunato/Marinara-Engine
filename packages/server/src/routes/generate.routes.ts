@@ -668,10 +668,8 @@ import { extractFileText, getSourceFilePath } from "./knowledge-sources.routes.j
 import { messageReplySchema, PROFESSOR_MARI_ID, type GenerationParameterSendMap } from "@marinara-engine/shared";
 import { chunkAndEmbedMessages } from "../services/memory-recall.js";
 import {
-  buildCharacterDailyMemoryRoleplayPromptBlock,
-  buildCharacterDailyMemoryRoleplayQuery,
-  createCharacterDailyMemoryRetrievalService,
   injectCharacterDailyMemoryRoleplayPromptBlock,
+  retrieveCharacterDailyMemoryPromptBlock,
 } from "../services/character-daily-memories/retrieval.service.js";
 import { createCharacterDailyMemoriesStorage } from "../services/storage/character-daily-memories.storage.js";
 import {
@@ -6310,6 +6308,27 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
         const rosterPrompt = roomRosterPrompt();
         if (rosterPrompt) finalMessages.push({ role: "system", content: rosterPrompt });
 
+        const appendConversationDailyMemories = async (
+          awarenessBlock: string | null,
+          memoryCharacterIds: string[],
+        ): Promise<string | null> => {
+          if (roomPolicy) return awarenessBlock;
+          try {
+            const dailyMemoryBlock = await retrieveCharacterDailyMemoryPromptBlock({
+              db: app.db,
+              storage: createCharacterDailyMemoriesStorage(app.db),
+              characterIds: memoryCharacterIds,
+              messages: currentInputMessages(),
+              caller: "conversation",
+              characterNames: new Map(charInfo.map((character) => [character.id, character.name])),
+              signal: generationSignal,
+            });
+            return [awarenessBlock, dailyMemoryBlock].filter(Boolean).join("\n\n") || null;
+          } catch (error) {
+            logger.warn(error, "[generate/conversation] Character Daily Memory retrieval failed; continuing");
+            return awarenessBlock;
+          }
+        };
         if (chatMode === "conversation" && !conversationScopesAwarenessToResponder) {
           convoAwarenessBlock = await mergeConversationCharacterMemories({
             chars,
@@ -6318,33 +6337,27 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
             timeZone: promptTimeZone,
             wrapFormat,
           });
+          convoAwarenessBlock = await appendConversationDailyMemories(convoAwarenessBlock, promptCharacterIds);
         }
 
-        // Character Daily Memories are host-managed for ordinary Roleplay. The
-        // block is transient prompt context and is deliberately independent of
+        // Character Daily Memories are host-managed for ordinary Conversation and Roleplay.
+        // The block is transient prompt context and is deliberately independent of
         // generic Tool Use. Shared rooms never receive the character's private memories.
         if (roleplayCharacterDailyMemoryPromptBlock === undefined) {
           roleplayCharacterDailyMemoryPromptBlock = null;
           const characterId = promptCharacterIds[0];
           if (chatMode === "roleplay" && !roomPolicy && promptCharacterIds.length === 1 && characterId) {
-            const query = buildCharacterDailyMemoryRoleplayQuery(currentInputMessages(), characterId);
-            if (query) {
-              try {
-                const retrieval = await createCharacterDailyMemoryRetrievalService({
-                  db: app.db,
-                  storage: createCharacterDailyMemoriesStorage(app.db),
-                }).searchForCharacter({
-                  characterId,
-                  query,
-                  caller: "roleplay",
-                  signal: generationSignal,
-                });
-                roleplayCharacterDailyMemoryPromptBlock = buildCharacterDailyMemoryRoleplayPromptBlock(
-                  retrieval.results,
-                );
-              } catch (error) {
-                logger.warn(error, "[generate/roleplay] Character Daily Memory retrieval failed; continuing");
-              }
+            try {
+              roleplayCharacterDailyMemoryPromptBlock = await retrieveCharacterDailyMemoryPromptBlock({
+                db: app.db,
+                storage: createCharacterDailyMemoriesStorage(app.db),
+                characterIds: [characterId],
+                messages: currentInputMessages(),
+                caller: "roleplay",
+                signal: generationSignal,
+              });
+            } catch (error) {
+              logger.warn(error, "[generate/roleplay] Character Daily Memory retrieval failed; continuing");
             }
           }
         }
@@ -9366,6 +9379,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
               timeZone: promptTimeZone,
               wrapFormat,
             });
+            responderAwarenessBlock = await appendConversationDailyMemories(responderAwarenessBlock, [targetCharId]);
             if (responderAwarenessBlock) {
               gameAwareMessagesForGen = [...gameAwareMessagesForGen];
               const firstUserIdx = gameAwareMessagesForGen.findIndex(

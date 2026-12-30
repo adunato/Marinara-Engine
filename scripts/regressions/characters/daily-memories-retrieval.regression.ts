@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import type { CharacterDailyMemory } from "@marinara-engine/shared";
 import {
   buildCharacterDailyMemoryConversationQuery,
+  buildCharacterDailyMemoryPromptBlock,
   buildCharacterDailyMemoryRoleplayPromptBlock,
   buildCharacterDailyMemoryRoleplayQuery,
   injectCharacterDailyMemoryRoleplayPromptBlock,
@@ -116,5 +117,17 @@ const roleplayPrompt = [
 injectCharacterDailyMemoryRoleplayPromptBlock(roleplayPrompt, roleplayMemoryBlock);
 assert.equal(roleplayPrompt[1]?.content, roleplayMemoryBlock, "Roleplay memory context must precede chat history");
 assert.equal(roleplayPrompt.filter((message) => message.content === roleplayMemoryBlock).length, 1);
+const multiCharacterMemoryBlock = buildCharacterDailyMemoryPromptBlock([
+  { id: "same", text: "Shared memory", characterName: "Nora Voss" },
+  { id: "same", text: "Duplicate memory", characterName: "Nora Voss" },
+  { id: "other", text: "Other memory", characterName: "Jace Voss" },
+]);
+assert.match(multiCharacterMemoryBlock, /Character: Nora Voss/u);
+assert.match(multiCharacterMemoryBlock, /Character: Jace Voss/u);
+assert.equal(
+  (multiCharacterMemoryBlock.match(/<memory>/gu) ?? []).length,
+  2,
+  "Automatic context must deduplicate stable memory IDs across character results",
+);
 
 console.info("Character Daily Memory retrieval policy regressions passed.");

@@ -45,6 +45,11 @@ export type CharacterDailyMemoryConversationMessage = {
   hiddenFromAICharacterIds?: unknown;
 };
 
+export type CharacterDailyMemoryPromptResult = Partial<Pick<CharacterDailyMemoryRetrievalResult, "id">> &
+  Pick<CharacterDailyMemoryRetrievalResult, "text"> & {
+    characterName?: string;
+  };
+
 function parseMessageExtra(value: unknown): Record<string, unknown> {
   if (!value) return {};
   if (typeof value === "string") {
@@ -104,9 +109,25 @@ export function buildCharacterDailyMemoryRoleplayQuery(
 export function buildCharacterDailyMemoryRoleplayPromptBlock(
   results: Array<Pick<CharacterDailyMemoryRetrievalResult, "text">>,
 ): string {
+  return buildCharacterDailyMemoryPromptBlock(results);
+}
+
+/** Build the transient, untrusted reference block used by host-managed prompts. */
+export function buildCharacterDailyMemoryPromptBlock(results: CharacterDailyMemoryPromptResult[]): string {
+  const seenMemoryIds = new Set<string>();
   const memories = results
-    .filter((memory) => typeof memory.text === "string" && memory.text.length > 0)
-    .map((memory) => `<memory>\n${memory.text}\n</memory>`)
+    .filter((memory) => {
+      if (typeof memory.text !== "string" || memory.text.length === 0) return false;
+      if (typeof memory.id !== "string" || !memory.id) return true;
+      if (seenMemoryIds.has(memory.id)) return false;
+      seenMemoryIds.add(memory.id);
+      return true;
+    })
+    .map((memory) => {
+      const characterName = typeof memory.characterName === "string" ? memory.characterName.trim() : "";
+      const attribution = characterName ? `\nCharacter: ${characterName}` : "";
+      return `<memory>${attribution}\n${memory.text}\n</memory>`;
+    })
     .join("\n");
   if (!memories) return "";
   return [
@@ -123,12 +144,62 @@ export function injectCharacterDailyMemoryRoleplayPromptBlock<
   T extends { role: "system" | "user" | "assistant"; content: string },
 >(messages: T[], block: string): void {
   if (!block) return;
+  if (messages.some((message) => message.content === block)) return;
   const insertAt = messages.findIndex((message) => message.role === "user" || message.role === "assistant");
   messages.splice(insertAt >= 0 ? insertAt : messages.length, 0, {
     role: "system",
     content: block,
     contextKind: "injection",
   } as unknown as T);
+}
+
+/**
+ * Retrieve and format host-managed Character Daily Memories for a generation.
+ * Each character is queried independently so multi-character Conversation
+ * prompts cannot accidentally share a character's retrieval scope.
+ */
+export async function retrieveCharacterDailyMemoryPromptBlock(args: {
+  db: DB;
+  storage: CharacterDailyMemoriesStorage;
+  characterIds: string[];
+  messages: CharacterDailyMemoryConversationMessage[];
+  caller: Extract<CharacterDailyMemoryRetrievalCaller, "conversation" | "roleplay">;
+  characterNames?: ReadonlyMap<string, string>;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const retrieval = createCharacterDailyMemoryRetrievalService({ db: args.db, storage: args.storage });
+  const promptResults: CharacterDailyMemoryPromptResult[] = [];
+  const seenCharacters = new Set<string>();
+
+  for (const characterId of args.characterIds) {
+    if (!characterId || seenCharacters.has(characterId)) continue;
+    seenCharacters.add(characterId);
+    const settings = await args.storage.getSettings(characterId);
+    const query =
+      args.caller === "roleplay"
+        ? buildCharacterDailyMemoryRoleplayQuery(args.messages, characterId)
+        : buildCharacterDailyMemoryConversationQuery(
+            args.messages,
+            characterId,
+            settings?.retrievalMessageCount ?? CHARACTER_DAILY_MEMORY_DEFAULTS.retrievalMessageCount,
+          );
+    if (!query) continue;
+    const result = await retrieval.searchForCharacter({
+      characterId,
+      query,
+      caller: args.caller,
+      signal: args.signal,
+    });
+    promptResults.push(
+      ...result.results.map((memory) => ({
+        id: memory.id,
+        text: memory.text,
+        ...(args.characterNames?.get(characterId) ? { characterName: args.characterNames.get(characterId) } : {}),
+      })),
+    );
+  }
+
+  return buildCharacterDailyMemoryPromptBlock(promptResults);
 }
 
 const RETRIEVAL_POLICY_VERSION = "character-daily-memory-v1" as const;
