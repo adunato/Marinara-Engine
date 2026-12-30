@@ -556,12 +556,28 @@ export function createCharacterDailyMemoryFormationService(args: { db: DB; stora
           { runId: run.id, sourceConversationId: source.id, sourceConversationName: source.name },
           characterId,
         );
-      const result = await this.runCharacterMemoryDay(run.id, characterId, { activate: false });
-      const completed = result && ["complete", "empty"].includes(result.status);
-      if (!completed) return result;
       const oldRunId = day.activeRunId;
-      await storage.setActiveRun(day.id, run.id, result.status, characterId);
-      if (oldRunId && oldRunId !== run.id) await storage.deleteRun(oldRunId, characterId);
+      await this.runCharacterMemoryDay(run.id, characterId, { activate: false });
+      const promoted = await storage.promoteFinalizedRun(day.id, oldRunId, run.id, characterId);
+      if (!promoted) return storage.getDay(day.id, characterId);
+      if (oldRunId && oldRunId !== run.id) {
+        try {
+          await storage.deleteRun(oldRunId, characterId);
+        } catch (error) {
+          logger.warn(
+            {
+              characterId,
+              dayId: day.id,
+              runId: oldRunId,
+              replacementRunId: run.id,
+              stage: "superseded-run-cleanup",
+              outcome: "failed",
+              error: { type: error instanceof Error ? error.name : typeof error },
+            },
+            "[character-daily-memory] superseded run cleanup failed",
+          );
+        }
+      }
       return storage.getDay(day.id, characterId);
     },
   };

@@ -12,7 +12,7 @@ import type {
   CharacterDailyMemoryWindow,
 } from "@marinara-engine/shared";
 import { CHARACTER_DAILY_MEMORY_DEFAULT_PROMPT } from "@marinara-engine/shared";
-import { and, asc, eq, inArray } from "../../db/file-query.js";
+import { and, asc, eq, inArray, isNull } from "../../db/file-query.js";
 import type { DB } from "../../db/connection.js";
 import {
   characterDailyMemories,
@@ -328,6 +328,48 @@ export function createCharacterDailyMemoriesStorage(db: DB) {
       const patch = { activeRunId: runId, ...(status ? { status } : {}), updatedAt: now() };
       await db.update(characterDailyMemoryDays).set(patch).where(eq(characterDailyMemoryDays.id, dayId));
       return mapDay({ ...day, ...patch } as DayRow);
+    },
+    async promoteFinalizedRun(
+      dayId: string,
+      expectedActiveRunId: string | null,
+      replacementRunId: string,
+      characterId: string,
+    ): Promise<CharacterDailyMemoryDay | null> {
+      return db.transaction(async (tx) => {
+        const dayRows = await tx
+          .select()
+          .from(characterDailyMemoryDays)
+          .where(and(eq(characterDailyMemoryDays.id, dayId), eq(characterDailyMemoryDays.characterId, characterId)));
+        const day = dayRows[0];
+        if (!day || (day.activeRunId ?? null) !== expectedActiveRunId) return null;
+
+        const runRows = await tx
+          .select()
+          .from(characterDailyMemoryRuns)
+          .where(and(eq(characterDailyMemoryRuns.id, replacementRunId), eq(characterDailyMemoryRuns.dayId, dayId)));
+        const replacement = runRows[0];
+        if (!replacement || (replacement.status !== "complete" && replacement.status !== "empty")) return null;
+
+        const predecessorCondition = expectedActiveRunId
+          ? eq(characterDailyMemoryDays.activeRunId, expectedActiveRunId)
+          : isNull(characterDailyMemoryDays.activeRunId);
+        const patch = {
+          activeRunId: replacement.id,
+          status: replacement.status,
+          updatedAt: now(),
+        };
+        await tx
+          .update(characterDailyMemoryDays)
+          .set(patch)
+          .where(
+            and(
+              eq(characterDailyMemoryDays.id, dayId),
+              eq(characterDailyMemoryDays.characterId, characterId),
+              predecessorCondition,
+            ),
+          );
+        return mapDay({ ...day, ...patch } as DayRow);
+      });
     },
 
     async listRunSources(runId: string, characterId?: string): Promise<CharacterDailyMemoryRunSource[]> {
