@@ -178,7 +178,7 @@ function MemoryCard({
           <button
             type="button"
             onClick={() => {
-              if (window.confirm(t("ui.characters.charactermemoriestab.deleteMemoryConfirmation"))) onDelete();
+              if (window.confirm(t("ui.characters.charactermemoriestab.deleteMemoryConfirm"))) onDelete();
             }}
             disabled={deleting}
             aria-label={t("ui.characters.charactermemoriestab.deleteMemory")}
@@ -288,7 +288,7 @@ function DayGroup({
                 type="button"
                 disabled={runBusy}
                 onClick={() => {
-                  if (!window.confirm(t("ui.characters.charactermemoriestab.regenerateConfirmation"))) return;
+                  if (!window.confirm(t("ui.characters.charactermemoriestab.regenerateConfirm"))) return;
                   regenerate.mutate({ characterId, dayId: view.day.id });
                 }}
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--accent)] disabled:opacity-50"
@@ -328,7 +328,7 @@ function MissingDayRow({ missing, characterId }: { missing: CharacterDailyMemory
       <span className="text-xs text-[var(--muted-foreground)]">{missing.reason === "deleted" ? t("ui.characters.charactermemoriestab.deletedDay") : t("ui.characters.charactermemoriestab.missingDay")}</span>
       <button type="button" onClick={() => generate.mutate({ characterId, window: missing })} disabled={generate.isPending} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
         {generate.isPending ? <Loader2 size="0.75rem" className="animate-spin" /> : <RefreshCw size="0.75rem" />}
-        {t("ui.characters.charactermemoriestab.generate")}
+        {t("ui.characters.charactermemoriestab.generateMissing")}
       </button>
     </div>
   );
