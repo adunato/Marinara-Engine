@@ -117,6 +117,23 @@ export const conversationNotes = fileTable("conversation_notes", {
   createdAt: text("created_at").notNull(),
 });
 
+/** Directional, user-selected read-only source chats for Roleplay/Scene prompts. */
+export const chatContextSources = fileTable(
+  "chat_context_sources",
+  {
+    id: text("id").primaryKey(),
+    targetChatId: text("target_chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    sourceChatId: text("source_chat_id")
+      .notNull()
+      .references(() => chats.id, { onDelete: "cascade" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: text("created_at").notNull(),
+  },
+  { uniqueBy: [["targetChatId", "sourceChatId"]] },
+);
+
 // ── Memory Chunks: embedded conversation fragments for semantic recall ──
 export const memoryChunks = fileTable("memory_chunks", {
   id: text("id").primaryKey(),

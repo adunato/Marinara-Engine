@@ -11,13 +11,14 @@ Before you start: add an account in the **Connections** panel. See [Connecting t
 1. Click **Chats** in the top bar, then click the **RP** tab.
 2. Click the **+** button near the top of the chat list. Its tooltip reads **New Roleplay**.
 
-The chat opens with **Chat Settings** and a setup wizard of five steps. Only the account is required. You can change everything later.
+The chat opens with **Chat Settings** and a setup wizard of six steps. Only the account is required. You can change everything later.
 
 1. **Name & Connection**. Name the roleplay (optional) and choose which connection answers.
 2. **Pick a Preset**. A preset sets the prompt structure and generation values. The default works for most chats.
 3. **Persona & Characters**. Choose your persona and the characters in the scene. In this step, a button named **Create your persona** can build a persona for you from a few questions. See [Interactive Onboarding](../characters/interactive-onboarding.md).
 4. **Attach Lorebooks**. A lorebook is a set of world facts the AI reads when their keywords come up. Optional.
 5. **Enable Agents**. Pick which agents run in this chat. You can change this later in **Chat Settings → Agents**.
+6. **Source Chats**. Optionally pick other chats whose messages from today this roleplay can read. See [Source Chats](../chats/connected-chats.md#source-chats).
 
 When you finish, you see the chat with a message box. Type your first message and send it.
 

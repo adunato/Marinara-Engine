@@ -34,6 +34,16 @@ Open **Chat Settings → Connected Chats** and click the unlink button (labeled 
 
 **Cross-Chat Awareness** is a toggle in the **Connected Chats** section of a Conversation. Its description reads "Characters know what happens in their other chats". When a character is in more than one Conversation chat, it can remember and mention what happened in the others. Marinara matches those chats by shared character, not by shared user. It is on by default and needs no link.
 
+Each reply reads every message sent today in those other Conversations. "Today" follows each chat's own time zone and day start (4:00 AM by default). Messages hidden from the AI and earlier days are left out. A regenerated reply does not read them again, and shared multiplayer rooms never do.
+
+## Source Chats
+
+**Source Chats** is a section of a Roleplay or Scene's **Chat Settings**, and the last step of the Roleplay setup wizard. Pick up to 50 Conversation, Roleplay or Game chats, and every reply reads today's messages from them, in the order you picked them. This includes regenerated and impersonated replies.
+
+It works in one direction: the chats you pick never see the Roleplay. Private whispers and messages hidden from the AI are left out. Each picked chat shows how many messages it has today. The section is not available in shared multiplayer rooms.
+
+Today's messages have no size limit of their own, so busy chats make each request larger. If a prompt does not fit the model's context window, Marinara first leaves out the oldest messages of the current chat, then the messages from other chats as a whole, and shows a notice.
+
 ## Passing information across the link
 
 Characters write these tags inside their messages. You do not need to do anything. This is how the two chats talk to each other.

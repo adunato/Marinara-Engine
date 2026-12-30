@@ -14,6 +14,10 @@ export interface ChatMessage {
   content: string;
   /** Internal context-fitting hint: prompt data is preserved before chat history. */
   contextKind?: "prompt" | "history" | "injection";
+  /** Atomic context blocks are removed as a whole when the prompt cannot fit. */
+  contextBoundary?: "atomic";
+  /** Safe diagnostic label for an atomic context block; never contains transcript text. */
+  contextLabel?: string;
   /** For tool result messages */
   tool_call_id?: string;
   /** For assistant messages with tool calls */
@@ -200,6 +204,8 @@ export interface ContextFitResult {
   estimatedTokensBefore: number;
   estimatedTokensAfter: number;
   trimmed: boolean;
+  /** Labels of the atomic context blocks left out whole. */
+  degradedContextLabels?: string[];
 }
 
 /** What a context fit cut from a prompt, saved alongside a generation so the UI can explain it later. */

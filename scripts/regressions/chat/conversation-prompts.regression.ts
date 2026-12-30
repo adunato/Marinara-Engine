@@ -25,10 +25,7 @@ import {
 } from "../../../packages/server/src/db/default-conversation-prompt-migration.js";
 import { mergeConversationCharacterMemories } from "../../../packages/server/src/services/generation/conversation-memory-context.js";
 import { formatSmartGroupCandidates } from "../../../packages/server/src/services/generation/conversation-context-utils.js";
-import {
-  formatAwarenessContextBlock,
-  formatAwarenessConversationBlock,
-} from "../../../packages/server/src/services/conversation/awareness.service.js";
+import { wrapContent } from "../../../packages/server/src/services/prompt/format-engine.js";
 import { injectIdentityFallbackMessages } from "../../../packages/server/src/services/generation/character-prompt-context.js";
 import { resolveConversationConnectedChatContext } from "../../../packages/server/src/routes/generate/conversation-connected-context.js";
 import { scopeIndividualGroupMessagesForTarget } from "../../../packages/server/src/services/generation/prompt-message-scope.js";
@@ -199,32 +196,6 @@ const cases: RegressionCase[] = [
     },
   },
   {
-    name: "conversation awareness blocks honor the active wrap format",
-    run() {
-      for (const wrapFormat of ["xml", "markdown", "none"] as const) {
-        const conversation = formatAwarenessConversationBlock(
-          ["Chat: Another Lab (Mari, Rana)", "[12:00] Rana: The experiment is stable."],
-          wrapFormat,
-        );
-        const awareness = formatAwarenessContextBlock([conversation], wrapFormat);
-
-        assert.match(awareness, /Chat: Another Lab \(Mari, Rana\)/);
-        if (wrapFormat === "xml") {
-          assert.match(awareness, /^<awareness>/);
-          assert.match(awareness, /<conversation>/);
-        } else if (wrapFormat === "markdown") {
-          assert.match(awareness, /^## Awareness/);
-          assert.match(awareness, /^### Conversation/m);
-          assert.equal(awareness.includes("<awareness>"), false);
-        } else {
-          assert.equal(awareness.includes("<awareness>"), false);
-          assert.equal(awareness.includes("## Awareness"), false);
-          assert.equal(awareness.includes("### Conversation"), false);
-        }
-      }
-    },
-  },
-  {
     name: "conversation character memories honor the active wrap format",
     async run() {
       const chars = {
@@ -245,18 +216,9 @@ const cases: RegressionCase[] = [
           };
         },
       };
-      const xmlAwareness = formatAwarenessContextBlock(
-        [formatAwarenessConversationBlock(["Existing XML awareness."], "xml")],
-        "xml",
-      );
-      const markdownAwareness = formatAwarenessContextBlock(
-        [formatAwarenessConversationBlock(["Existing Markdown awareness."], "markdown")],
-        "markdown",
-      );
-      const unwrappedAwareness = formatAwarenessContextBlock(
-        [formatAwarenessConversationBlock(["Existing unwrapped awareness."], "none")],
-        "none",
-      );
+      const xmlAwareness = wrapContent("Existing XML awareness.", "Awareness", "xml");
+      const markdownAwareness = wrapContent("Existing Markdown awareness.", "Awareness", "markdown");
+      const unwrappedAwareness = wrapContent("Existing unwrapped awareness.", "Awareness", "none");
       const xmlMerged = await mergeConversationCharacterMemories({
         chars,
         characterIds: ["char-rana"],

@@ -45,6 +45,7 @@ import {
   type AdvancedMemoryReceipt,
   resolveMacros,
   summariesPatchSchema,
+  replaceChatContextSourcesSchema,
   coerceGameStateTextValue,
   normalizeWorldCustomFields,
   normalizeTrackerFieldLocks,
@@ -185,6 +186,11 @@ import {
 } from "../services/chat-summary/connection-resolution.js";
 import { generateMissingConversationSummaries } from "../services/conversation/auto-summary.service.js";
 import { clearChatActivity, recordUserReaction } from "../services/conversation/autonomous.service.js";
+import {
+  isContextSourceMode,
+  parseSourceCharacterIds,
+  readCurrentDaySource,
+} from "../services/conversation/current-day-context.service.js";
 import { rebuildMemoryChunks } from "../services/memory-recall.js";
 import { createAdvancedMemoryService } from "../services/advanced-memory.js";
 import { copyAdvancedMemoryRecords, remapAdvancedMemoryMetadata } from "../services/advanced-memory-transfer.js";
@@ -2631,6 +2637,55 @@ export async function chatsRoutes(app: FastifyInstance) {
     }
     await storage.connectChats(req.params.id, targetChatId);
     return { connected: true, chatId: req.params.id, targetChatId };
+  });
+
+  // Directional, read-only source chats for Roleplay and Scene prompts.
+  app.get<{ Params: { id: string } }>("/:id/context-sources", async (req, reply) => {
+    const chat = await storage.getById(req.params.id);
+    if (!chat) return reply.status(404).send({ error: "Chat not found" });
+    if (chat.mode !== "roleplay") {
+      return reply.status(400).send({ error: "Context sources are available only for Roleplay and Scene chats" });
+    }
+    const links = await storage.listContextSources(req.params.id);
+    return Promise.all(
+      links.map(async (link) => {
+        const source = await storage.getById(link.sourceChatId);
+        if (!source) return { ...link, status: "missing" as const };
+        const currentDay = await readCurrentDaySource(app.db, source);
+        return {
+          ...link,
+          sourceName: source.name,
+          sourceMode: source.mode,
+          sourceCharacterIds: parseSourceCharacterIds(source),
+          visibleCurrentDayMessageCount: currentDay.messages.length,
+          timeZone: currentDay.timeZone ?? null,
+          rolloverHour: currentDay.rolloverHour,
+          logicalDate: currentDay.logicalDate,
+          status: currentDay.messages.length > 0 ? ("available" as const) : ("empty" as const),
+        };
+      }),
+    );
+  });
+
+  app.put<{ Params: { id: string } }>("/:id/context-sources", async (req, reply) => {
+    const input = replaceChatContextSourcesSchema.parse(req.body);
+    const chat = await storage.getById(req.params.id);
+    if (!chat) return reply.status(404).send({ error: "Chat not found" });
+    if (chat.mode !== "roleplay") {
+      return reply.status(400).send({ error: "Context sources are available only for Roleplay and Scene chats" });
+    }
+    const sourceChatIds = Array.from(new Set(input.sourceChatIds));
+    if (sourceChatIds.includes(req.params.id)) {
+      return reply.status(400).send({ error: "A chat cannot use itself as a context source" });
+    }
+    for (const sourceChatId of sourceChatIds) {
+      const source = await storage.getById(sourceChatId);
+      if (!source) return reply.status(404).send({ error: `Source chat not found: ${sourceChatId}` });
+      if (!isContextSourceMode(source.mode)) {
+        return reply.status(400).send({ error: `Unsupported source chat mode: ${source.mode}` });
+      }
+    }
+    return storage.replaceContextSources(req.params.id, sourceChatIds);
   });
 
   // Disconnect a chat from its partner

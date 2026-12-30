@@ -35,6 +35,7 @@ Which sections you see depends on the chat mode. The **Impersonate** section is 
 - **Scoped Regex Scripts**: Per-chat control for regex scripts that belong to a character. See [Regex Scripts](../extending/regex-scripts.md#the-per-chat-scoped-regex-scripts-setting). (Shown only when a chat character has scoped scripts.)
 - **Chat Variables**: Named text you reuse with `{{name}}`. See below.
 - **Connected Chats**: Links a chat to another. See [Connected Chats](connected-chats.md).
+- **Source Chats** (Roleplay): Lets replies read today's messages from chats you pick. See [Source Chats](connected-chats.md#source-chats).
 - **Lorebooks**: Attaches world facts. See [Lorebooks Overview](../lorebooks/overview.md).
 - **Chat Summary**: Reviews and creates summaries. See [Memory Recall and Chat Summaries](../agents/memory.md#chat-summary-roleplay). (Where summaries apply.)
 - **Active Context**: Shows the lorebooks and context active in this chat. See [Token Budgets and Recursion](../lorebooks/token-budgets.md#seeing-skipped-entries-in-active-context).

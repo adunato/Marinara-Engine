@@ -36,6 +36,7 @@ import {
   gameTurnStoryboards,
   oocInfluences,
   conversationNotes,
+  chatContextSources,
   agentRuns,
   agentMemory,
   memoryChunks,
@@ -1540,6 +1541,9 @@ export function createChatsStorage(db: DB) {
     await database.delete(gameEngineState).where(eq(gameEngineState.chatId, chatId));
     await database.delete(conversationCallMessages).where(eq(conversationCallMessages.chatId, chatId));
     await database.delete(conversationCallSessions).where(eq(conversationCallSessions.chatId, chatId));
+    await database
+      .delete(chatContextSources)
+      .where(or(eq(chatContextSources.targetChatId, chatId), eq(chatContextSources.sourceChatId, chatId)));
     const storyboards = await database
       .select({ id: gameTurnStoryboards.id })
       .from(gameTurnStoryboards)
@@ -1618,6 +1622,33 @@ export function createChatsStorage(db: DB) {
     async getById(id: string) {
       const rows = await db.select().from(chats).where(eq(chats.id, id));
       return rows[0] ?? null;
+    },
+
+    async listContextSources(targetChatId: string) {
+      return db
+        .select()
+        .from(chatContextSources)
+        .where(eq(chatContextSources.targetChatId, targetChatId))
+        .orderBy(chatContextSources.sortOrder, chatContextSources.createdAt);
+    },
+
+    async replaceContextSources(targetChatId: string, sourceChatIds: string[]) {
+      const uniqueSourceIds = Array.from(new Set(sourceChatIds));
+      await db.transaction(async (tx) => {
+        await tx.delete(chatContextSources).where(eq(chatContextSources.targetChatId, targetChatId));
+        if (uniqueSourceIds.length === 0) return;
+        const createdAt = now();
+        await tx.insert(chatContextSources).values(
+          uniqueSourceIds.map((sourceChatId, sortOrder) => ({
+            id: newId(),
+            targetChatId,
+            sourceChatId,
+            sortOrder,
+            createdAt,
+          })),
+        );
+      });
+      return this.listContextSources(targetChatId);
     },
 
     async create(
