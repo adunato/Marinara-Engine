@@ -60,6 +60,7 @@ export function useScene() {
       if (!activeChatId) return null;
       try {
         const res = await api.post<SceneCreateResponse>("/scene/create", {
+          intent: "planned",
           originChatId: activeChatId,
           initiatorCharId: opts.initiatorCharId ?? null,
           plan: opts.plan,

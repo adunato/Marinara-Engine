@@ -12579,7 +12579,7 @@
   "ui.chat.slash.usage.impersonate_prompt": "/impersonate_prompt [prompt|reset]",
   "ui.chat.slash.usage.remind": "/remind [time] [message]",
   "ui.chat.slash.usage.roll": "/roll [dice (optional)]",
-  "ui.chat.slash.usage.scene": "/scene [description (optional)]",
+  "ui.chat.slash.usage.scene": "/scene",
   "ui.chat.slash.usage.selfie": "/selfie [name (optional)]",
   "ui.chat.slash.usage.send": "/send [message]",
   "ui.chat.slash.usage.status": "/status [online|idle|dnd|offline|clear] [name (optional)]",

@@ -8,7 +8,7 @@ import { impersonateResultsGoToDraft } from "../stores/impersonate-draft.store";
 import { useConversationGamesStore } from "../stores/conversation-games.store";
 import { useGalleryStore } from "../stores/gallery.store";
 import { toast } from "sonner";
-import { startSceneWithPromptPreferences } from "./scene-generation";
+import { startEmptyScene } from "./scene-generation";
 import { isMessageHidden } from "./message-visibility";
 import { rollWithPersonalExtensionDiceFormats } from "./personal-extension-dice-formats";
 export { isMessageHidden } from "./message-visibility";
@@ -1348,29 +1348,14 @@ const COMMANDS: SlashCommand[] = [
   {
     name: "scene",
     aliases: ["rp"],
-    description: "Start a roleplay scene branching from this conversation",
-    usage: "/scene [description (optional)]",
+    description: "Start an empty roleplay scene branching from this conversation",
+    usage: "/scene",
     local: true,
     async execute(args, ctx) {
-      const prompt = args.trim();
+      if (args.trim()) return { handled: true, feedback: "Usage: /scene" };
 
-      // If no prompt and no messages, guide the user
-      if (!prompt) {
-        const msgs = await api.get<unknown[]>(`/chats/${ctx.chatId}/messages`);
-        if (!msgs || msgs.length === 0) {
-          return {
-            handled: true,
-            feedback:
-              "No conversation history to base a scene on. Provide a description or chat first: /scene <description>",
-          };
-        }
-      }
-
-      await startSceneWithPromptPreferences({
+      await startEmptyScene({
         chatId: ctx.chatId,
-        prompt,
-        initiatorCharId: null,
-        connectionId: null,
         onCreated: () => {
           // Invalidate chats so the new scene appears in the sidebar.
           ctx.invalidate();

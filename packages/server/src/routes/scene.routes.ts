@@ -155,6 +155,9 @@ function formatScenePromptPreferences(preferences: ScenePromptPreferences | null
     .join("\n");
 }
 
+/** The name of a scene created without a plan. */
+const EMPTY_SCENE_NAME = "Scene";
+
 // ──────────────────────────────────────────────
 // Helpers (reused from encounter pattern)
 // ──────────────────────────────────────────────
@@ -484,26 +487,35 @@ export async function sceneRoutes(app: FastifyInstance) {
   }
 
   // ───────────────────────── CREATE ─────────────────────────
-  // Creates a new roleplay chat for the scene using the full plan,
-  // injects description as narrator + firstMessage as character message,
-  // stores conversation history as hidden context in metadata.
+  // Creates a new roleplay chat for the scene. With a plan, injects description as
+  // narrator + firstMessage as character message and stores conversation history as
+  // hidden context in metadata. An empty scene (/scene) is linked and set up the same
+  // way, with no generated content and no messages.
   app.post<{ Body: SceneCreateRequest }>("/create", async (req, reply) => {
-    const { originChatId, initiatorCharId, plan, connectionId, promptPresetId } = req.body;
-    const packageData = parseScenePackageData(req.body.packageData);
-    if (packageData === "invalid" || (packageData && !req.body.packageOrigin))
+    const { originChatId, connectionId, promptPresetId } = req.body;
+    if (req.body.intent !== undefined && req.body.intent !== "planned" && req.body.intent !== "empty")
+      return reply.status(400).send({ error: "Invalid scene intent" });
+    const planned = req.body.intent === "empty" ? null : req.body;
+    if (!planned && ("plan" in req.body || "packageOrigin" in req.body || "packageData" in req.body))
+      return reply.status(400).send({ error: "An empty scene starts from a Conversation and has no plan" });
+    const plan = planned?.plan;
+    const initiatorCharId = planned?.initiatorCharId ?? null;
+    const packageData = parseScenePackageData(planned?.packageData);
+    if (packageData === "invalid" || (packageData && !planned?.packageOrigin))
       return reply.status(400).send({ error: "Package data must be a small JSON object for a package origin" });
     // A package may hand over a plan it wrote itself, so the fields the chat is built from are checked.
     if (
-      !plan ||
-      typeof plan !== "object" ||
-      (["name", "description", "firstMessage", "systemPrompt"] as const).some(
-        (field) => typeof plan[field] !== "string",
-      ) ||
-      !plan.name.trim()
+      planned &&
+      (!plan ||
+        typeof plan !== "object" ||
+        (["name", "description", "firstMessage", "systemPrompt"] as const).some(
+          (field) => typeof plan[field] !== "string",
+        ) ||
+        !plan.name.trim())
     )
       return reply.status(400).send({ error: "Invalid scene plan" });
 
-    const origin = await resolveSceneOrigin(originChatId, req.body.packageOrigin, "Origin chat not found");
+    const origin = await resolveSceneOrigin(originChatId, planned?.packageOrigin, "Origin chat not found");
     if ("error" in origin) return reply.status(origin.status).send({ error: origin.error });
     if (promptPresetId !== undefined && promptPresetId !== null && typeof promptPresetId !== "string")
       return reply.status(400).send({ error: "Prompt preset must be an ID or null" });
@@ -521,18 +533,21 @@ export async function sceneRoutes(app: FastifyInstance) {
 
     const participants = await resolveSceneParticipants(origin, req.body);
     if ("error" in participants) return reply.status(400).send({ error: participants.error });
-    const plannedCharIds = parseCharacterIds(plan.characterIds).filter((id) => participants.characterIds.includes(id));
+    const plannedCharIds = parseCharacterIds(plan?.characterIds).filter((id) => participants.characterIds.includes(id));
     const finalParticipantIds =
       req.body.participantCharacterIds !== undefined || !plannedCharIds.length
         ? participants.characterIds
         : [...new Set(plannedCharIds)];
 
     const originMetadata = origin.chat ? parseMetadata(origin.chat) : null;
-    const finalSystemPrompt = plan.systemPrompt + "\n" + sceneGuidelines(plan.rating, originMetadata);
+    // An empty scene has no plan to rate it, so it gets content rules only from the game it started from.
+    const originHasGameRules = originGameSetup(originMetadata) !== null;
+    const guidelines = plan || originHasGameRules ? sceneGuidelines(plan?.rating, originMetadata) : "";
+    const finalSystemPrompt = [plan?.systemPrompt, guidelines].filter(Boolean).join("\n");
 
     // Create the roleplay chat
     const sceneChat = await chats.create({
-      name: plan.name,
+      name: plan?.name ?? EMPTY_SCENE_NAME,
       mode: "roleplay",
       characterIds: finalParticipantIds,
       // Scene linkage is represented by connectedChatId. Reusing the origin's
@@ -559,18 +574,21 @@ export async function sceneRoutes(app: FastifyInstance) {
       });
     }
 
-    // Build conversation transcript as hidden context (NOT displayed)
-    const { personaName } = await buildPersonaContext(
-      chars,
-      origin.personaId,
-      origin.mode,
-      origin.personaCharacterId,
-      origin.chat?.id,
-    );
-    const initiatorName = initiatorCharId ? await getCharacterName(chars, initiatorCharId) : "User";
-    const historyText = (await origin.history(30, { persona: personaName, character: initiatorName }))
-      .join("\n\n")
-      .slice(-3000);
+    // Build conversation transcript as hidden context (NOT displayed), for planned scenes only
+    let historyText = "";
+    if (plan) {
+      const { personaName } = await buildPersonaContext(
+        chars,
+        origin.personaId,
+        origin.mode,
+        origin.personaCharacterId,
+        origin.chat?.id,
+      );
+      const initiatorName = initiatorCharId ? await getCharacterName(chars, initiatorCharId) : "User";
+      historyText = (await origin.history(30, { persona: personaName, character: initiatorName }))
+        .join("\n\n")
+        .slice(-3000);
+    }
 
     // Store scene metadata on the new chat (single write)
     // Inherit lorebooks from the origin
@@ -583,16 +601,20 @@ export async function sceneRoutes(app: FastifyInstance) {
         ? { sceneOriginChatId: origin.chat.id }
         : { scenePackageOrigin: origin.packageOrigin, ...(packageData ? { scenePackageData: packageData } : {}) }),
       sceneInitiatorCharId: initiatorCharId,
-      sceneDescription: plan.description,
-      sceneScenario: plan.scenario,
-      sceneBackground: plan.background ?? null,
-      sceneSystemPrompt: finalSystemPrompt,
-      sceneRating: sceneRatingFor(plan.rating, originMetadata),
       sceneStatus: "active",
-      sceneConversationContext: [origin.notes, historyText].filter(Boolean).join("\n\n"),
-      sceneRelationshipHistory: plan.relationshipHistory || null,
+      ...(finalSystemPrompt ? { sceneSystemPrompt: finalSystemPrompt } : {}),
+      ...(guidelines ? { sceneRating: sceneRatingFor(plan?.rating, originMetadata) } : {}),
+      ...(plan
+        ? {
+            sceneDescription: plan.description,
+            sceneScenario: plan.scenario,
+            sceneBackground: plan.background ?? null,
+            sceneConversationContext: [origin.notes, historyText].filter(Boolean).join("\n\n"),
+            sceneRelationshipHistory: plan.relationshipHistory || null,
+            ...(plan.background ? { background: plan.background } : {}),
+          }
+        : {}),
       ...(selectedPresetId && presetChoices ? { presetChoices } : {}),
-      ...(plan.background ? { background: plan.background } : {}),
       ...(originLorebookIds.length ? { activeLorebookIds: originLorebookIds } : {}),
     });
     if (origin.chat) {
@@ -660,6 +682,14 @@ export async function sceneRoutes(app: FastifyInstance) {
         });
       }
     }
+
+    if (!plan)
+      return {
+        chatId: sceneChat.id,
+        chatName: sceneChat.name,
+        description: "",
+        background: null,
+      } satisfies SceneCreateResponse;
 
     // 1. Inject participation guide as a narrator message (visible to user, OOC guidance)
     if (plan.participationGuide) {

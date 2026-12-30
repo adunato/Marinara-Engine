@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import type {
+  SceneCreateRequest,
   SceneCreateResponse,
   SceneFullPlan,
   ScenePackageData,
@@ -132,6 +133,7 @@ export async function startSceneWithPromptPreferences(options: StartSceneOptions
   toast.loading("Creating scene...", { id: toastId, icon: "🎬" });
   try {
     const response = await api.post<SceneCreateResponse>("/scene/create", {
+      intent: "planned",
       ...(options.packageOrigin
         ? { packageOrigin: options.packageOrigin, ...(options.packageData ? { packageData: options.packageData } : {}) }
         : { originChatId: options.chatId }),
@@ -157,6 +159,30 @@ export async function startSceneWithPromptPreferences(options: StartSceneOptions
       options.packageOrigin && error instanceof Error && error.message ? error.message : "Failed to create scene chat.",
       { id: toastId },
     );
+    return null;
+  }
+}
+
+/** Create a scene linked to its Conversation right away, with no planning, generated setup or opening messages. */
+export async function startEmptyScene(options: {
+  chatId: string;
+  onCreated?: (response: SceneCreateResponse) => void;
+}): Promise<SceneCreateResponse | null> {
+  const toastId = toast.loading("Creating scene...", { icon: "🎬" });
+  try {
+    const response = await api.post<SceneCreateResponse>("/scene/create", {
+      intent: "empty",
+      originChatId: options.chatId,
+    } satisfies SceneCreateRequest);
+    useChatStore.getState().setActiveChatId(response.chatId);
+    options.onCreated?.(response);
+    toast.success(`Scene created: ${response.chatName}`, { id: toastId, icon: "🎬" });
+    return response;
+  } catch (error) {
+    // The Conversation can already have an active scene; say so instead of a generic failure.
+    toast.error(error instanceof Error && error.message ? error.message : "Failed to create scene chat.", {
+      id: toastId,
+    });
     return null;
   }
 }
