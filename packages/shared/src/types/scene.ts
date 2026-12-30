@@ -147,8 +147,21 @@ export interface ScenePromptPreferences {
   personaId?: string | null;
 }
 
-/** Request body for POST /scene/create. */
-export interface SceneCreateRequest {
+/** What a planned and an empty scene share in POST /scene/create. */
+interface SceneCreateOptions {
+  /** Connection to use for the scene's generations. */
+  connectionId?: string | null;
+  /** Optional preset for the scene's generations, alongside its scene instructions. */
+  promptPresetId?: string | null;
+  presetChoices?: Record<string, string | string[]>;
+  participantCharacterIds?: string[];
+  personaId?: string | null;
+}
+
+/** Request body for POST /scene/create with a plan. */
+export interface PlannedSceneCreateRequest extends SceneCreateOptions {
+  /** Optional, so packages that send only a plan keep working. */
+  intent?: "planned";
   /** The conversation chat to branch from. Exactly one of this and `packageOrigin`. */
   originChatId?: string;
   /** The package thread to branch from. */
@@ -159,14 +172,21 @@ export interface SceneCreateRequest {
   initiatorCharId: string | null;
   /** The full plan from the LLM. */
   plan: SceneFullPlan;
-  /** Connection to use for the scene's generations. */
-  connectionId?: string | null;
-  /** Optional preset for the scene's generations, alongside its scene instructions. */
-  promptPresetId?: string | null;
-  presetChoices?: Record<string, string | string[]>;
-  participantCharacterIds?: string[];
-  personaId?: string | null;
 }
+
+/** Request body for POST /scene/create without a plan: a linked scene with no generated content or messages. */
+export interface EmptySceneCreateRequest extends SceneCreateOptions {
+  intent: "empty";
+  /** The conversation chat to branch from. */
+  originChatId: string;
+  /** The user's own direction, kept in the scene's editable instructions. */
+  prompt?: string;
+  /** Writing preferences, kept in the scene's editable instructions. */
+  promptPreferences?: Pick<ScenePromptPreferences, "pov" | "tense" | "extraInstructions"> | null;
+}
+
+/** Request body for POST /scene/create. */
+export type SceneCreateRequest = PlannedSceneCreateRequest | EmptySceneCreateRequest;
 
 /** Response from POST /scene/create. */
 export interface SceneCreateResponse {

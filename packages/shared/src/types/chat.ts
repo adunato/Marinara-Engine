@@ -207,6 +207,23 @@ export interface Chat {
   metadata: ChatMetadata;
 }
 
+/** A directional, read-only source chat selected for Roleplay or Scene context. */
+export interface ChatContextSource {
+  id: string;
+  targetChatId: string;
+  sourceChatId: string;
+  sortOrder?: number;
+  createdAt: string;
+  sourceName?: string;
+  sourceMode?: ChatMode;
+  sourceCharacterIds?: string[];
+  visibleCurrentDayMessageCount?: number;
+  timeZone?: string | null;
+  rolloverHour?: number;
+  logicalDate?: string;
+  status?: "available" | "empty" | "unavailable" | "missing";
+}
+
 /** A folder for organising chats in the sidebar. */
 export interface ChatFolder {
   id: string;

@@ -763,6 +763,12 @@ import { appendConversationCustomAssetAdvertisements } from "./generate/conversa
 import { injectConnectedConversationPromptBlocks } from "./generate/connected-conversation-injections.js";
 import { resolveConversationConnectedChatContext } from "./generate/conversation-connected-context.js";
 import {
+  compileExplicitContextSources,
+  CURRENT_DAY_AWARENESS_CONTEXT_LABEL,
+  CURRENT_DAY_SOURCES_CONTEXT_LABEL,
+  insertBeforeChatHistory,
+} from "../services/conversation/current-day-context.service.js";
+import {
   buildConversationCurrentContextBlock,
   replaceConversationContextBlockForTarget,
 } from "./generate/conversation-context-block.js";
@@ -4747,21 +4753,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
           conversationCrossChatAwarenessEnabled = crossChatEnabled;
           if (crossChatEnabled && !input.regenerateMessageId && !conversationScopesAwarenessToResponder) {
             const { buildAwarenessBlock } = await import("../services/conversation/awareness.service.js");
-            const charNameMap = new Map<string, string>();
-            for (let ci = 0; ci < characterIds.length; ci++) {
-              if (convoCharInfo[ci]) charNameMap.set(characterIds[ci]!, convoCharInfo[ci]!.name);
-            }
-            convoAwarenessBlock = await buildAwarenessBlock(
-              app.db,
-              input.chatId,
-              characterIds,
-              charNameMap,
-              personaName,
-              input.userMessage ?? "",
-              1500,
-              promptTimeZone,
-              wrapFormat,
-            );
+            convoAwarenessBlock = await buildAwarenessBlock(app.db, input.chatId, characterIds, wrapFormat);
           }
 
           const { connectedChatBlock, systemPromptAppend: connectedChatSystemPrompt } =
@@ -6308,37 +6300,59 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
         const rosterPrompt = roomRosterPrompt();
         if (rosterPrompt) finalMessages.push({ role: "system", content: rosterPrompt });
 
-        const appendConversationDailyMemories = async (
-          awarenessBlock: string | null,
-          memoryCharacterIds: string[],
-        ): Promise<string | null> => {
-          if (roomPolicy) return awarenessBlock;
+        /**
+         * What the characters know from their other chats, as the messages placed right before the chat history.
+         * Today's transcripts are left out whole when the prompt cannot fit; Daily Memories stay their own message,
+         * so they are not left out with them.
+         */
+        const buildConversationAwarenessMessages = async (
+          currentDayBlock: string | null,
+          memoryOwnerIds: string[],
+          dailyMemoryCharacterIds: string[],
+        ): Promise<GenerationPromptMessage[]> => {
+          const messages: GenerationPromptMessage[] = [];
+          const awarenessBlock = await mergeConversationCharacterMemories({
+            chars,
+            characterIds: memoryOwnerIds,
+            awarenessBlock: currentDayBlock,
+            timeZone: promptTimeZone,
+            wrapFormat,
+          });
+          if (awarenessBlock) {
+            messages.push({
+              role: "system",
+              content: awarenessBlock,
+              ...(currentDayBlock
+                ? {
+                    contextKind: "injection",
+                    contextBoundary: "atomic",
+                    contextLabel: CURRENT_DAY_AWARENESS_CONTEXT_LABEL,
+                  }
+                : {}),
+            });
+          }
+          // Shared rooms never receive the character's private memories.
+          if (roomPolicy) return messages;
           try {
             const dailyMemoryBlock = await retrieveCharacterDailyMemoryPromptBlock({
               db: app.db,
               storage: createCharacterDailyMemoriesStorage(app.db),
-              characterIds: memoryCharacterIds,
+              characterIds: dailyMemoryCharacterIds,
               messages: currentInputMessages(),
               caller: "conversation",
               characterNames: new Map(charInfo.map((character) => [character.id, character.name])),
               signal: generationSignal,
             });
-            return [awarenessBlock, dailyMemoryBlock].filter(Boolean).join("\n\n") || null;
+            if (dailyMemoryBlock) messages.push({ role: "system", content: dailyMemoryBlock });
           } catch (error) {
             logger.warn(error, "[generate/conversation] Character Daily Memory retrieval failed; continuing");
-            return awarenessBlock;
           }
+          return messages;
         };
-        if (chatMode === "conversation" && !conversationScopesAwarenessToResponder) {
-          convoAwarenessBlock = await mergeConversationCharacterMemories({
-            chars,
-            characterIds,
-            awarenessBlock: convoAwarenessBlock,
-            timeZone: promptTimeZone,
-            wrapFormat,
-          });
-          convoAwarenessBlock = await appendConversationDailyMemories(convoAwarenessBlock, promptCharacterIds);
-        }
+        const conversationAwarenessMessages =
+          chatMode === "conversation" && !conversationScopesAwarenessToResponder
+            ? await buildConversationAwarenessMessages(convoAwarenessBlock, characterIds, promptCharacterIds)
+            : [];
 
         // Character Daily Memories are host-managed for ordinary Conversation and Roleplay.
         // The block is transient prompt context and is deliberately independent of
@@ -6366,10 +6380,29 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
         }
 
         // ── Inject cross-chat awareness (after persona info so it appears right before chat history) ──
-        if (convoAwarenessBlock) {
-          const firstUserIdx = finalMessages.findIndex((m) => m.role === "user" || m.role === "assistant");
-          const insertAt = firstUserIdx >= 0 ? firstUserIdx : finalMessages.length;
-          finalMessages.splice(insertAt, 0, { role: "system", content: convoAwarenessBlock });
+        insertBeforeChatHistory(finalMessages, conversationAwarenessMessages);
+
+        // Source chats the user picked for this Roleplay or Scene. Their current-day transcripts are read for every
+        // generation kind, so a regenerated or impersonated turn sees what the original did. Shared rooms never
+        // receive them: guests must not read the host's other chats.
+        if (chatMode === "roleplay" && !roomPolicy) {
+          const sourceBlock = await compileExplicitContextSources({
+            db: app.db,
+            chats,
+            targetChatId: input.chatId,
+            wrapFormat,
+          });
+          if (sourceBlock) {
+            insertBeforeChatHistory(finalMessages, [
+              {
+                role: "system",
+                content: sourceBlock,
+                contextKind: "injection",
+                contextBoundary: "atomic",
+                contextLabel: CURRENT_DAY_SOURCES_CONTEXT_LABEL,
+              },
+            ]);
+          }
         }
 
         // ── Memory recall: semantic retrieval of relevant past conversation fragments ──
@@ -9360,36 +9393,13 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
             let responderAwarenessBlock: string | null = null;
             if (conversationCrossChatAwarenessEnabled && !input.regenerateMessageId) {
               const { buildAwarenessBlock } = await import("../services/conversation/awareness.service.js");
-              responderAwarenessBlock = await buildAwarenessBlock(
-                app.db,
-                input.chatId,
-                [targetCharId],
-                new Map(charInfo.map((character) => [character.id, character.name])),
-                personaName,
-                input.userMessage ?? "",
-                1500,
-                promptTimeZone,
-                wrapFormat,
-              );
+              responderAwarenessBlock = await buildAwarenessBlock(app.db, input.chatId, [targetCharId], wrapFormat);
             }
-            responderAwarenessBlock = await mergeConversationCharacterMemories({
-              chars,
-              characterIds: [targetCharId],
-              awarenessBlock: responderAwarenessBlock,
-              timeZone: promptTimeZone,
-              wrapFormat,
-            });
-            responderAwarenessBlock = await appendConversationDailyMemories(responderAwarenessBlock, [targetCharId]);
-            if (responderAwarenessBlock) {
-              gameAwareMessagesForGen = [...gameAwareMessagesForGen];
-              const firstUserIdx = gameAwareMessagesForGen.findIndex(
-                (message) => message.role === "user" || message.role === "assistant",
-              );
-              gameAwareMessagesForGen.splice(firstUserIdx >= 0 ? firstUserIdx : gameAwareMessagesForGen.length, 0, {
-                role: "system",
-                content: responderAwarenessBlock,
-              });
-            }
+            gameAwareMessagesForGen = [...gameAwareMessagesForGen];
+            insertBeforeChatHistory(
+              gameAwareMessagesForGen,
+              await buildConversationAwarenessMessages(responderAwarenessBlock, [targetCharId], [targetCharId]),
+            );
           }
           if (turnGameContextForSeat) {
             const viewerSeatId = input.impersonate
@@ -9669,6 +9679,8 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
               role: message.role,
               content: message.content,
               ...(message.contextKind ? { contextKind: message.contextKind } : {}),
+              ...(message.contextBoundary ? { contextBoundary: message.contextBoundary } : {}),
+              ...(message.contextLabel ? { contextLabel: message.contextLabel } : {}),
               ...(message.images?.length ? { images: message.images } : {}),
               ...(message.files?.length ? { files: message.files } : {}),
               ...(message.providerMetadata ? { providerMetadata: message.providerMetadata } : {}),
@@ -9892,6 +9904,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
             );
           }
           let finalPromptSent: ChatMessage[] = [];
+          const emittedContextWarnings = new Set<string>();
           const rememberMainPromptPreviewForAgents = (messages: ChatMessage[]) => {
             agentContext.memory._mainPromptPreview = promptPreviewForAgents(agentRoleplayPrompt ?? messages);
           };
@@ -9936,6 +9949,19 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
             finalPromptSent = fit.messages;
             effectiveMaxTokensForSend = fit.maxTokensForSend;
             lastContextFit = withHistoryLeftOutEarlier(fit.contextFit, memoryRecallLeftOutHistory);
+            for (const label of fit.degradedContextLabels ?? []) {
+              if (emittedContextWarnings.has(label)) continue;
+              emittedContextWarnings.add(label);
+              sendSseEvent(reply, {
+                type: "context_warning",
+                data: {
+                  code: "current_day_context_left_out",
+                  label,
+                  message:
+                    "Today's messages from other chats did not fit this model's context window, so they were left out of this reply.",
+                },
+              });
+            }
             return fit.messages;
           };
 

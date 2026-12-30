@@ -47,6 +47,7 @@ import { GroupChatSection } from "./sections/GroupChatSection";
 import { GameWidgetsSection } from "./sections/GameWidgetsSection";
 import { SettingsProfilesSection } from "./sections/SettingsProfilesSection";
 import { ConnectedChatsSection } from "./sections/ConnectedChatsSection";
+import { ContextSourcesSection } from "./sections/ContextSourcesSection";
 import { AutonomousMessagingSection } from "./sections/AutonomousMessagingSection";
 import { AutomaticSummarizationSection } from "./sections/AutomaticSummarizationSection";
 import { MemoryRecallSection } from "./sections/MemoryRecallSection";
@@ -2036,6 +2037,8 @@ export function ChatSettingsDrawer({
             noodleInstalled={isCapabilityPackageAvailable(installedCapabilities, "noodle")}
             slurp2Installed={isCapabilityPackageAvailable(installedCapabilities, "slurp2")}
           />
+
+          {isRoleplayMode && !metadata.multiplayer && <ContextSourcesSection chatId={chat.id} />}
 
           {/* Notes from Conversation — durable notes saved by the connected conversation's character */}
           {!isConversation && chat.connectedChatId && <ConversationNotesSection chatId={chat.id} />}

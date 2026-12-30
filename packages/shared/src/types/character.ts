@@ -33,6 +33,15 @@ export interface CharacterData {
   [key: string]: unknown;
 }
 
+/** A roleplay scene summary stored in the character-card extensions. */
+export interface CharacterSessionMemory {
+  from?: string;
+  fromCharId?: string;
+  summary?: string;
+  createdAt?: string;
+  [key: string]: unknown;
+}
+
 /** ST-compatible extension fields. */
 export interface CharacterExtensions {
   /** Chat-specific replacements; the authored base fields remain unchanged. */
@@ -51,6 +60,10 @@ export interface CharacterExtensions {
   imageAppearanceEnabled?: boolean;
   /** Marinara Engine: appearance text used for image prompts when the override is enabled. */
   imageAppearance?: string;
+  /** Marinara Engine: roleplay scene summaries retained on the character card. */
+  characterMemories?: CharacterSessionMemory[];
+  /** Marinara Engine: controls creation of new roleplay scene summaries. */
+  characterMemoriesEnabled?: boolean;
   /** Marinara Engine: Name display color/gradient (CSS value, e.g. "linear-gradient(90deg, #ff6b6b, #ffd93d)" or "#ff6b6b") */
   nameColor?: string;
   /** Marinara Engine: Dialogue highlight color — text in quotation marks is bold + colored with this */

@@ -48,6 +48,7 @@ import type {
   AdvancedMemoryStatus,
   Chat,
   ChatBranchGraphEntry,
+  ChatContextSource,
   ChatMemoryChunk,
   ChatMemoryRecallExportPayload,
   ChatMemoryRecallImportResult,
@@ -86,6 +87,7 @@ export const chatKeys = {
   memories: (chatId: string) => [...chatKeys.all, "memories", chatId] as const,
   notes: (chatId: string) => [...chatKeys.all, "notes", chatId] as const,
   group: (groupId: string) => [...chatKeys.all, "group", groupId] as const,
+  contextSources: (chatId: string) => [...chatKeys.all, "contextSources", chatId] as const,
   /** Under `group`, so anything that invalidates a group (branching, deleting) redraws its graph too. */
   branchGraph: (groupId: string) => [...chatKeys.group(groupId), "branchGraph"] as const,
 };
@@ -732,6 +734,26 @@ export function useChatNotes(chatId: string | null) {
     queryFn: () => api.get<ConversationNote[]>(`/chats/${chatId}/notes`),
     enabled: !!chatId,
     staleTime: 10_000,
+  });
+}
+
+export function useChatContextSources(chatId: string | null) {
+  return useQuery({
+    queryKey: chatKeys.contextSources(chatId ?? ""),
+    queryFn: () => api.get<ChatContextSource[]>(`/chats/${chatId}/context-sources`),
+    enabled: !!chatId,
+    staleTime: 10_000,
+  });
+}
+
+export function useReplaceChatContextSources() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ chatId, sourceChatIds }: { chatId: string; sourceChatIds: string[] }) =>
+      api.put<ChatContextSource[]>(`/chats/${chatId}/context-sources`, { sourceChatIds }),
+    onSuccess: (_data, variables) => {
+      qc.invalidateQueries({ queryKey: chatKeys.contextSources(variables.chatId) });
+    },
   });
 }
 

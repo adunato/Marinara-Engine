@@ -6,7 +6,7 @@
 // It branches off from a conversation chat, runs as a separate
 // roleplay chat, and returns a summary memory when concluded.
 // ──────────────────────────────────────────────
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { debugJson, logger, logDebugOverride } from "../lib/logger.js";
 import { tryParseJsonRecord } from "../lib/json-repair.js";
 import { isDebugAgentsEnabled } from "../config/runtime-config.js";
@@ -47,6 +47,7 @@ import type {
   ScenePlanRequest,
   ScenePlanResponse,
   ScenePromptPreferences,
+  ScenePackageData,
   SceneFullPlan,
   ScenePackageOrigin,
 } from "@marinara-engine/shared";
@@ -154,6 +155,17 @@ function formatScenePromptPreferences(preferences: ScenePromptPreferences | null
     .filter(Boolean)
     .join("\n");
 }
+
+/** What the user asked of an empty scene, as its editable instructions. Nothing here is written by a model. */
+function emptySceneInstructions(prompt: string | undefined, preferences: ScenePromptPreferences | null): string {
+  const direction = prompt?.trim().slice(0, 2000);
+  return [direction ? `User-provided scene direction:\n${direction}` : "", formatScenePromptPreferences(preferences)]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/** The name of a scene created without a plan. */
+const EMPTY_SCENE_NAME = "Scene";
 
 // ──────────────────────────────────────────────
 // Helpers (reused from encounter pattern)
@@ -484,26 +496,80 @@ export async function sceneRoutes(app: FastifyInstance) {
   }
 
   // ───────────────────────── CREATE ─────────────────────────
-  // Creates a new roleplay chat for the scene using the full plan,
-  // injects description as narrator + firstMessage as character message,
-  // stores conversation history as hidden context in metadata.
+  // Creates a new roleplay chat for the scene. With a plan, injects description as
+  // narrator + firstMessage as character message. An empty scene (/scene) is linked and
+  // set up the same way, with no generated content and no messages. The origin
+  // Conversation becomes the scene's first source chat, so replies read today's messages
+  // from it live; a package origin has no chat to read, so its history is stored instead.
   app.post<{ Body: SceneCreateRequest }>("/create", async (req, reply) => {
-    const { originChatId, initiatorCharId, plan, connectionId, promptPresetId } = req.body;
-    const packageData = parseScenePackageData(req.body.packageData);
-    if (packageData === "invalid" || (packageData && !req.body.packageOrigin))
+    const partial: PartialScene = { chatId: null, originChatId: null, packageOrigin: null, packageData: null };
+    try {
+      return await createScene(req, reply, partial);
+    } catch (error) {
+      if (!partial.chatId) throw error;
+      logger.error(error, "[scene/create] Failed to set up scene %s", partial.chatId);
+      await discardPartialScene(partial);
+      return reply.status(500).send({ error: "Failed to create scene chat" });
+    }
+  });
+
+  /** A scene chat that exists but is not set up yet, and what may already be locked for it. */
+  type PartialScene = {
+    chatId: string | null;
+    originChatId: string | null;
+    packageOrigin: ScenePackageOrigin | null;
+    packageData: ScenePackageData | null;
+  };
+
+  /** Leave nothing behind when setup fails: no scene chat, and an origin free to start another scene. */
+  async function discardPartialScene({ chatId, originChatId, packageOrigin, packageData }: PartialScene) {
+    if (!chatId) return;
+    try {
+      if (originChatId) await releaseSceneParticipants(originChatId, chatId);
+      await chats.disconnectChat(chatId);
+      await chats.remove(chatId);
+      if (packageOrigin)
+        await releaseScenePackageOrigin(packageOrigin, { kind: "deleted", sceneChatId: chatId, data: packageData });
+    } catch (error) {
+      logger.error(error, "[scene/create] Failed to clean up partial scene %s", chatId);
+    }
+  }
+
+  async function createScene(
+    req: FastifyRequest<{ Body: SceneCreateRequest }>,
+    reply: FastifyReply,
+    partial: PartialScene,
+  ) {
+    const { originChatId, connectionId, promptPresetId } = req.body;
+    if (req.body.intent !== undefined && req.body.intent !== "planned" && req.body.intent !== "empty")
+      return reply.status(400).send({ error: "Invalid scene intent" });
+    const planned = req.body.intent === "empty" ? null : req.body;
+    if (!planned && ("plan" in req.body || "packageOrigin" in req.body || "packageData" in req.body))
+      return reply.status(400).send({ error: "An empty scene starts from a Conversation and has no plan" });
+    const emptyRequest = req.body.intent === "empty" ? req.body : null;
+    if (emptyRequest?.prompt !== undefined && typeof emptyRequest.prompt !== "string")
+      return reply.status(400).send({ error: "Scene direction must be text" });
+    const emptyPreferences = normalizeScenePromptPreferences(emptyRequest?.promptPreferences);
+    if (emptyRequest?.promptPreferences && !emptyPreferences)
+      return reply.status(400).send({ error: "Invalid scene writing preferences" });
+    const plan = planned?.plan;
+    const initiatorCharId = planned?.initiatorCharId ?? null;
+    const packageData = parseScenePackageData(planned?.packageData);
+    if (packageData === "invalid" || (packageData && !planned?.packageOrigin))
       return reply.status(400).send({ error: "Package data must be a small JSON object for a package origin" });
     // A package may hand over a plan it wrote itself, so the fields the chat is built from are checked.
     if (
-      !plan ||
-      typeof plan !== "object" ||
-      (["name", "description", "firstMessage", "systemPrompt"] as const).some(
-        (field) => typeof plan[field] !== "string",
-      ) ||
-      !plan.name.trim()
+      planned &&
+      (!plan ||
+        typeof plan !== "object" ||
+        (["name", "description", "firstMessage", "systemPrompt"] as const).some(
+          (field) => typeof plan[field] !== "string",
+        ) ||
+        !plan.name.trim())
     )
       return reply.status(400).send({ error: "Invalid scene plan" });
 
-    const origin = await resolveSceneOrigin(originChatId, req.body.packageOrigin, "Origin chat not found");
+    const origin = await resolveSceneOrigin(originChatId, planned?.packageOrigin, "Origin chat not found");
     if ("error" in origin) return reply.status(origin.status).send({ error: origin.error });
     if (promptPresetId !== undefined && promptPresetId !== null && typeof promptPresetId !== "string")
       return reply.status(400).send({ error: "Prompt preset must be an ID or null" });
@@ -521,18 +587,22 @@ export async function sceneRoutes(app: FastifyInstance) {
 
     const participants = await resolveSceneParticipants(origin, req.body);
     if ("error" in participants) return reply.status(400).send({ error: participants.error });
-    const plannedCharIds = parseCharacterIds(plan.characterIds).filter((id) => participants.characterIds.includes(id));
+    const plannedCharIds = parseCharacterIds(plan?.characterIds).filter((id) => participants.characterIds.includes(id));
     const finalParticipantIds =
       req.body.participantCharacterIds !== undefined || !plannedCharIds.length
         ? participants.characterIds
         : [...new Set(plannedCharIds)];
 
     const originMetadata = origin.chat ? parseMetadata(origin.chat) : null;
-    const finalSystemPrompt = plan.systemPrompt + "\n" + sceneGuidelines(plan.rating, originMetadata);
+    // An empty scene has no plan to rate it, so it gets content rules only from the game it started from.
+    const originHasGameRules = originGameSetup(originMetadata) !== null;
+    const guidelines = plan || originHasGameRules ? sceneGuidelines(plan?.rating, originMetadata) : "";
+    const instructions = plan ? plan.systemPrompt : emptySceneInstructions(emptyRequest?.prompt, emptyPreferences);
+    const finalSystemPrompt = [instructions, guidelines].filter(Boolean).join("\n");
 
     // Create the roleplay chat
     const sceneChat = await chats.create({
-      name: plan.name,
+      name: plan?.name ?? EMPTY_SCENE_NAME,
       mode: "roleplay",
       characterIds: finalParticipantIds,
       // Scene linkage is represented by connectedChatId. Reusing the origin's
@@ -545,6 +615,11 @@ export async function sceneRoutes(app: FastifyInstance) {
     });
 
     if (!sceneChat) return reply.status(500).send({ error: "Failed to create scene chat" });
+    partial.chatId = sceneChat.id;
+    partial.originChatId = origin.chat?.id ?? null;
+    partial.packageOrigin = origin.packageOrigin;
+    partial.packageData = packageData;
+    if (origin.chat) await chats.replaceContextSources(sceneChat.id, [origin.chat.id]);
 
     // A scene is a new Roleplay chat, so it starts from the starred Roleplay settings profile, as a new Roleplay
     // chat does. The connection is the profile's unless the request named one; a prompt preset picked for the
@@ -559,18 +634,21 @@ export async function sceneRoutes(app: FastifyInstance) {
       });
     }
 
-    // Build conversation transcript as hidden context (NOT displayed)
-    const { personaName } = await buildPersonaContext(
-      chars,
-      origin.personaId,
-      origin.mode,
-      origin.personaCharacterId,
-      origin.chat?.id,
-    );
-    const initiatorName = initiatorCharId ? await getCharacterName(chars, initiatorCharId) : "User";
-    const historyText = (await origin.history(30, { persona: personaName, character: initiatorName }))
-      .join("\n\n")
-      .slice(-3000);
+    // Build conversation transcript as hidden context (NOT displayed). A Conversation is read live as a source chat instead.
+    let historyText = "";
+    if (origin.packageOrigin) {
+      const { personaName } = await buildPersonaContext(
+        chars,
+        origin.personaId,
+        origin.mode,
+        origin.personaCharacterId,
+        origin.chat?.id,
+      );
+      const initiatorName = initiatorCharId ? await getCharacterName(chars, initiatorCharId) : "User";
+      historyText = (await origin.history(30, { persona: personaName, character: initiatorName }))
+        .join("\n\n")
+        .slice(-3000);
+    }
 
     // Store scene metadata on the new chat (single write)
     // Inherit lorebooks from the origin
@@ -583,16 +661,22 @@ export async function sceneRoutes(app: FastifyInstance) {
         ? { sceneOriginChatId: origin.chat.id }
         : { scenePackageOrigin: origin.packageOrigin, ...(packageData ? { scenePackageData: packageData } : {}) }),
       sceneInitiatorCharId: initiatorCharId,
-      sceneDescription: plan.description,
-      sceneScenario: plan.scenario,
-      sceneBackground: plan.background ?? null,
-      sceneSystemPrompt: finalSystemPrompt,
-      sceneRating: sceneRatingFor(plan.rating, originMetadata),
       sceneStatus: "active",
-      sceneConversationContext: [origin.notes, historyText].filter(Boolean).join("\n\n"),
-      sceneRelationshipHistory: plan.relationshipHistory || null,
+      ...(finalSystemPrompt ? { sceneSystemPrompt: finalSystemPrompt } : {}),
+      ...(guidelines ? { sceneRating: sceneRatingFor(plan?.rating, originMetadata) } : {}),
+      ...(plan
+        ? {
+            sceneDescription: plan.description,
+            sceneScenario: plan.scenario,
+            sceneBackground: plan.background ?? null,
+            ...(origin.packageOrigin
+              ? { sceneConversationContext: [origin.notes, historyText].filter(Boolean).join("\n\n") }
+              : {}),
+            sceneRelationshipHistory: plan.relationshipHistory || null,
+            ...(plan.background ? { background: plan.background } : {}),
+          }
+        : {}),
       ...(selectedPresetId && presetChoices ? { presetChoices } : {}),
-      ...(plan.background ? { background: plan.background } : {}),
       ...(originLorebookIds.length ? { activeLorebookIds: originLorebookIds } : {}),
     });
     if (origin.chat) {
@@ -661,6 +745,14 @@ export async function sceneRoutes(app: FastifyInstance) {
       }
     }
 
+    if (!plan)
+      return {
+        chatId: sceneChat.id,
+        chatName: sceneChat.name,
+        description: "",
+        background: null,
+      } satisfies SceneCreateResponse;
+
     // 1. Inject participation guide as a narrator message (visible to user, OOC guidance)
     if (plan.participationGuide) {
       await chats.createMessage({
@@ -702,7 +794,7 @@ export async function sceneRoutes(app: FastifyInstance) {
       description: plan.description,
       background: plan.background ?? null,
     } satisfies SceneCreateResponse;
-  });
+  }
 
   // ───────────────────────── CONCLUDE ─────────────────────────
   // Generates a summary of the scene, injects it as a permanent memory
@@ -836,7 +928,18 @@ export async function sceneRoutes(app: FastifyInstance) {
         const charRow = await chars.getById(charId);
         if (!charRow) continue;
         const charData = typeof charRow.data === "string" ? JSON.parse(charRow.data) : charRow.data;
-        const extensions = { ...(charData.extensions ?? {}) };
+        const currentExtensions =
+          charData &&
+          typeof charData === "object" &&
+          !Array.isArray(charData) &&
+          charData.extensions &&
+          typeof charData.extensions === "object" &&
+          !Array.isArray(charData.extensions)
+            ? charData.extensions
+            : {};
+        if (currentExtensions.characterMemoriesEnabled === false) continue;
+
+        const extensions = { ...currentExtensions };
         const existingMemories = extensions.characterMemories;
         const memories: Array<{ from: string; fromCharId: string; summary: string; createdAt: string }> = Array.isArray(
           existingMemories,
@@ -993,6 +1096,14 @@ export async function sceneRoutes(app: FastifyInstance) {
         ...parseMetadata(newChat),
         ...buildRoleplayForkMetadata(sceneMeta),
       });
+      // The scene reads its Conversation through its source chats, so the copy keeps them.
+      if (includePreSceneSummary) {
+        const sources = await chats.listContextSources(sceneChatId);
+        await chats.replaceContextSources(
+          newChat.id,
+          sources.map((source) => source.sourceChatId),
+        );
+      }
 
       const copiedMessages: Array<{
         role: "user" | "assistant" | "system" | "narrator";

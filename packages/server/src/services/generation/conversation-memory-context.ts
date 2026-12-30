@@ -11,10 +11,10 @@ type CharactersStore = {
 };
 
 type CharacterMemory = {
-  from: string;
-  fromCharId: string;
-  summary: string;
-  createdAt: string;
+  from?: string;
+  fromCharId?: string;
+  summary?: string;
+  createdAt?: string;
 };
 
 export async function mergeConversationCharacterMemories({
@@ -55,14 +55,23 @@ export async function mergeConversationCharacterMemories({
       logger.warn(error, "[memory] Skipping malformed character data for %s", characterId);
       continue;
     }
-    const memories: CharacterMemory[] = charData.extensions?.characterMemories ?? [];
+    const memories: CharacterMemory[] = Array.isArray(charData.extensions?.characterMemories)
+      ? charData.extensions.characterMemories.filter(
+          (memory: unknown): memory is CharacterMemory =>
+            !!memory && typeof memory === "object" && !Array.isArray(memory),
+        )
+      : [];
     if (memories.length === 0) continue;
 
-    const validMemories = memories.filter((memory) => new Date(memory.createdAt) >= today);
+    const validMemories = memories.filter((memory) => {
+      if (typeof memory.createdAt !== "string" || typeof memory.summary !== "string") return false;
+      const createdAt = new Date(memory.createdAt);
+      return !Number.isNaN(createdAt.getTime()) && createdAt >= today;
+    });
 
     for (const memory of validMemories) {
       memoryLines.push(
-        `Memory from ${sanitizePromptLeaf(memory.from, wrapFormat)}: ${sanitizePromptLeaf(memory.summary, wrapFormat)}`,
+        `Memory from ${sanitizePromptLeaf(memory.from ?? "Unknown", wrapFormat)}: ${sanitizePromptLeaf(memory.summary!, wrapFormat)}`,
       );
     }
   }

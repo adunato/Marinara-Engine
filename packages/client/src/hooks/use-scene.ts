@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { api } from "../lib/api-client";
 import { returnToSceneOrigin } from "../lib/scene-generation";
 import { useChatStore } from "../stores/chat.store";
+import { characterKeys } from "./use-characters";
 import { chatKeys } from "./use-chats";
 import type {
   SceneCreateRequest,
@@ -60,6 +61,7 @@ export function useScene() {
       if (!activeChatId) return null;
       try {
         const res = await api.post<SceneCreateResponse>("/scene/create", {
+          intent: "planned",
           originChatId: activeChatId,
           initiatorCharId: opts.initiatorCharId ?? null,
           plan: opts.plan,
@@ -99,6 +101,8 @@ export function useScene() {
         qc.invalidateQueries({ queryKey: chatKeys.all });
         qc.invalidateQueries({ queryKey: chatKeys.messages(sceneChatId) });
         if (res.originChatId) qc.invalidateQueries({ queryKey: chatKeys.messages(res.originChatId) });
+        // The summary is saved on the characters too; an old copy in the editor would overwrite it.
+        qc.invalidateQueries({ queryKey: characterKeys.all });
 
         // Navigate back to the origin conversation or package thread
         returnToSceneOrigin(res);
