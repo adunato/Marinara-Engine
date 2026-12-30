@@ -117,6 +117,12 @@ export interface CharacterDailyMemory {
   updatedAt: string;
 }
 
+/** Public retrieval shape shared by Preview and model-facing consumers. */
+export interface CharacterDailyMemoryDayGroup {
+  date: string;
+  memories: Array<{ text: string; importance: number }>;
+}
+
 export interface CharacterDailyMemoryFormationOutput {
   memories: Array<{ text: string; importance: number }>;
 }

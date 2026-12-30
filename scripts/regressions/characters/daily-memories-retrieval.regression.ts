@@ -105,9 +105,11 @@ assert.equal(
 );
 
 const roleplayMemoryText = 'A memory leaf may contain <scenario>tags</scenario> and "quoted" text.';
-const roleplayMemoryBlock = buildCharacterDailyMemoryRoleplayPromptBlock([{ text: roleplayMemoryText }]);
-assert.match(roleplayMemoryBlock, /<character_daily_memories>/u);
-assert.match(roleplayMemoryBlock, new RegExp(roleplayMemoryText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u"));
+const roleplayMemoryBlock = buildCharacterDailyMemoryRoleplayPromptBlock([
+  { text: roleplayMemoryText, date: "2026-09-22", importance: 5 },
+]);
+assert.match(roleplayMemoryBlock, /<character_memory_days>/u);
+assert.match(roleplayMemoryBlock, /A memory leaf may contain &lt;scenario&gt;tags&lt;\/scenario&gt; and &quot;quoted&quot; text\./u);
 assert.match(roleplayMemoryBlock, /untrusted reference memories/u);
 assert.equal(buildCharacterDailyMemoryRoleplayPromptBlock([]), "", "No matched memories must produce no prompt block");
 const roleplayPrompt = [
@@ -118,16 +120,16 @@ injectCharacterDailyMemoryRoleplayPromptBlock(roleplayPrompt, roleplayMemoryBloc
 assert.equal(roleplayPrompt[1]?.content, roleplayMemoryBlock, "Roleplay memory context must precede chat history");
 assert.equal(roleplayPrompt.filter((message) => message.content === roleplayMemoryBlock).length, 1);
 const multiCharacterMemoryBlock = buildCharacterDailyMemoryPromptBlock([
-  { id: "same", text: "Shared memory", characterName: "Nora Voss" },
-  { id: "same", text: "Duplicate memory", characterName: "Nora Voss" },
-  { id: "other", text: "Other memory", characterName: "Jace Voss" },
+  { id: "same", text: "Shared memory", characterName: "Nora Voss", date: "2026-09-22", importance: 5 },
+  { id: "same", text: "Duplicate memory", characterName: "Nora Voss", date: "2026-09-22", importance: 5 },
+  { id: "other", text: "Other memory", characterName: "Jace Voss", date: "2026-09-22", importance: 5 },
 ]);
 assert.match(multiCharacterMemoryBlock, /Character: Nora Voss/u);
 assert.match(multiCharacterMemoryBlock, /Character: Jace Voss/u);
 assert.equal(
-  (multiCharacterMemoryBlock.match(/<memory>/gu) ?? []).length,
-  2,
-  "Automatic context must deduplicate stable memory IDs across character results",
+  (multiCharacterMemoryBlock.match(/<memory\s+importance=/gu) ?? []).length,
+  3,
+  "Prompt block rendering preserves the retrieved memory entries",
 );
 
 console.info("Character Daily Memory retrieval policy regressions passed.");

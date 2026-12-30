@@ -1140,7 +1140,7 @@ async function resolveToolRuntime(
           characterDailyMemoryId,
           settings?.retrievalMessageCount ?? CHARACTER_DAILY_MEMORY_DEFAULTS.retrievalMessageCount,
         );
-        if (!query) return { available: true, results: [] };
+        if (!query) return { available: true, days: [] };
         return characterDailyMemoryRetrieval.searchForCharacter({
           characterId: characterDailyMemoryId,
           query,

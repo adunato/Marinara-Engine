@@ -2,6 +2,7 @@ import type {
   CharacterDailyMemory,
   CharacterDailyMemoryConversationDescriptor,
   CharacterDailyMemoryDay,
+  CharacterDailyMemoryDayGroup,
   CharacterDailyMemoryMissingDay,
   CharacterDailyMemoryRun,
   CharacterDailyMemoryRunSource,
@@ -23,15 +24,8 @@ export interface CharacterDailyMemoryDaysResponse {
   missingDays: CharacterDailyMemoryMissingDay[];
 }
 
-export interface CharacterDailyMemoryPreviewItem extends CharacterDailyMemory {
-  semanticScore?: number;
-  importanceScore?: number;
-  recencyScore?: number;
-  rankScore?: number;
-}
-
 export interface CharacterDailyMemoryPreviewResult {
-  memories: CharacterDailyMemoryPreviewItem[];
+  days: CharacterDailyMemoryDayGroup[];
   embeddingSpaceId?: string | null;
   degraded?: boolean;
 }
