@@ -261,6 +261,7 @@ import { useQuoteFormatter } from "../../hooks/use-quote-formatter";
 import { LorebookAssignmentSection } from "../lorebooks/LorebookAssignmentSection";
 import { ClassicCardSection } from "../overhaul/ClassicCardSection";
 import { CharacterMemoriesTab } from "./CharacterMemoriesTab";
+import { CharacterSessionMemoriesTab } from "./CharacterSessionMemoriesTab";
 import { useTranslation, useTranslation as useUiTranslation } from "react-i18next";
 import { Spinner } from "../ui/Spinner";
 
@@ -273,6 +274,7 @@ const TABS = [
   { id: "lorebook", label: "Lorebook", icon: Library },
   { id: "images", label: "Images", icon: Image },
   { id: "memories", label: "Memories", icon: Brain },
+  { id: "sessionMemories", label: "Session Memories", icon: History },
   { id: "colors", label: "Colors", icon: Palette },
   { id: "voice", label: "Voice", icon: Volume2 },
   { id: "stats", label: "Stats", icon: Swords },
@@ -1688,6 +1690,9 @@ export function CharacterEditor() {
           </section>
           <LazyEditorSection key={`memories:${characterId}`} id="memories">
             {characterId && <CharacterMemoriesTab characterId={characterId} characterName={formData.name} />}
+          </LazyEditorSection>
+          <LazyEditorSection key={`sessionMemories:${characterId}`} id="sessionMemories">
+            {characterId && <CharacterSessionMemoriesTab characterId={characterId} />}
           </LazyEditorSection>
           <section data-editor-section="colors">
             <ColorsTab formData={formData} updateExtension={updateExtension} avatarUrl={avatarPreview} />

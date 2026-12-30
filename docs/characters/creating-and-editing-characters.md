@@ -23,7 +23,7 @@ Pick the character when you start a chat. See [Roleplay Mode: Getting Started](.
 
 ## The Character Editor at a glance
 
-The Character Editor replaces the chat area with a full-page workspace. On a wide screen the tabs are a row of buttons across the header. At some middle widths the buttons show only their icons; point at one to see its name. On a narrow screen they fold into a menu under the name. The tabs, in order, are **Metadata**, **Card**, **Onboarding**, **Convo**, **Lorebook**, **Images**, **Memories**, **Colors**, **Voice**, **Stats** and **Advanced**. Each tab jumps to its section of one long form, so you can also scroll.
+The Character Editor replaces the chat area with a full-page workspace. On a wide screen the tabs are a row of buttons across the header. At some middle widths the buttons show only their icons; point at one to see its name. On a narrow screen they fold into a menu under the name. The tabs, in order, are **Metadata**, **Card**, **Onboarding**, **Convo**, **Lorebook**, **Images**, **Memories**, **Session Memories**, **Colors**, **Voice**, **Stats** and **Advanced**. Each tab jumps to its section of one long form, so you can also scroll.
 
 The header holds the parts you use most:
 
@@ -49,7 +49,7 @@ Tabs that have their own guide:
 | **Images** | [Character Sprites](sprites.md) and [Character and Persona Galleries](galleries.md). See [Images tab](#images-tab) below. |
 | **Colors** and **Stats** | [Character Colors and Roleplay Stats](colors-and-stats.md) |
 
-The sections below cover **Metadata**, **Card**, **Images**, **Memories**, **Voice** and **Advanced**, plus avatars and version history.
+The sections below cover **Metadata**, **Card**, **Images**, **Memories**, **Session Memories**, **Voice** and **Advanced**, plus avatars and version history.
 
 
 ## Images tab
@@ -78,6 +78,15 @@ When the character replies in a Conversation, or in a Roleplay chat with one cha
 The three weights set how much meaning, importance and age count in the ranking. **Minimum rank** drops memories that score below that percentage of the best match. There is no fixed limit on how many are added, so raise it if the prompt grows too large. **Preview** shows which memories a chosen Conversation would match.
 
 The optional `search_character_daily_memories` tool lets the character look up memories during a reply, when one character is replying. Tick it under **Function Calling** in Chat Settings.
+
+## Session Memories tab
+
+When you end a [scene](../roleplay/scenes.md), Marinara saves its summary on every character who took part. This tab lists those summaries, along with memories other characters created for this one in a Conversation. They are separate from the daily memories above.
+
+- **Save new scene summaries** is on by default. Turn it off to stop scenes from saving a summary on this character. Summaries already saved stay, and the Conversation still gets its recap.
+- You can edit or delete a summary, or remove them all with **Clear all**. Changes here save right away, without the **Save** button, and do not make a new card version.
+
+A Conversation reply uses only the ones saved that same day. Recent ones are also used when Marinara writes the character's next weekly schedule.
 
 ## Metadata tab
 

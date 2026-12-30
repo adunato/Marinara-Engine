@@ -42,7 +42,7 @@ Inside a scene, a bar above the message box decides what happens to it. Which bu
 | **Discard** | Deletes the scene and saves nothing. Click **Yes** at **Discard scene?**. |
 | **Convert** | Turns the scene into its own standalone Roleplay. See below. |
 
-**End Scene** shows **Saving...**, writes a short summary into the conversation as a memory, and returns you there. **Discard** keeps nothing. Both remove the scene from your conversation.
+**End Scene** shows **Saving...**, writes a short summary into the conversation, saves it on each character in the scene, and returns you there. You can review those summaries, or turn them off for a character, in the [Session Memories tab](../characters/creating-and-editing-characters.md#session-memories-tab). **Discard** keeps nothing. Both remove the scene from your conversation.
 
 ## Clone a scene from a message
 

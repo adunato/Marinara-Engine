@@ -928,7 +928,18 @@ export async function sceneRoutes(app: FastifyInstance) {
         const charRow = await chars.getById(charId);
         if (!charRow) continue;
         const charData = typeof charRow.data === "string" ? JSON.parse(charRow.data) : charRow.data;
-        const extensions = { ...(charData.extensions ?? {}) };
+        const currentExtensions =
+          charData &&
+          typeof charData === "object" &&
+          !Array.isArray(charData) &&
+          charData.extensions &&
+          typeof charData.extensions === "object" &&
+          !Array.isArray(charData.extensions)
+            ? charData.extensions
+            : {};
+        if (currentExtensions.characterMemoriesEnabled === false) continue;
+
+        const extensions = { ...currentExtensions };
         const existingMemories = extensions.characterMemories;
         const memories: Array<{ from: string; fromCharId: string; summary: string; createdAt: string }> = Array.isArray(
           existingMemories,
