@@ -87,7 +87,12 @@ function dateLabel(value: string) {
 
 function StatusBadge({ status }: { status: CharacterDailyMemoryDayStatus }) {
   return (
-    <span className={cn("rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold uppercase tracking-wide", statusClasses[status])}>
+    <span
+      className={cn(
+        "rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold uppercase tracking-wide",
+        statusClasses[status],
+      )}
+    >
       {status}
     </span>
   );
@@ -127,7 +132,10 @@ function MemoryCard({
           className="min-h-20 min-w-0 flex-1 resize-y rounded-lg border border-transparent bg-[var(--accent)]/30 px-2.5 py-2 text-sm outline-none transition-colors focus:border-[var(--primary)]"
         />
         <div className="flex shrink-0 flex-col items-center gap-1">
-          <label className="text-[0.625rem] font-semibold uppercase text-[var(--muted-foreground)]" htmlFor={`memory-importance-${memory.id}`}>
+          <label
+            className="text-[0.625rem] font-semibold uppercase text-[var(--muted-foreground)]"
+            htmlFor={`memory-importance-${memory.id}`}
+          >
             {t("ui.characters.charactermemoriestab.importance")}
           </label>
           <input
@@ -142,9 +150,16 @@ function MemoryCard({
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[0.6875rem] text-[var(--muted-foreground)]">
-        <span>{memory.origin === "manual" ? t("ui.characters.charactermemoriestab.manual") : memory.sourceConversationName || t("ui.characters.charactermemoriestab.formed")}</span>
+        <span>
+          {memory.origin === "manual"
+            ? t("ui.characters.charactermemoriestab.manual")
+            : memory.sourceConversationName || t("ui.characters.charactermemoriestab.formed")}
+        </span>
         {!memory.embeddingSpaceId && (
-          <span className="inline-flex items-center gap-1 text-amber-600" title={t("ui.characters.charactermemoriestab.embeddingUnavailableHint")}>
+          <span
+            className="inline-flex items-center gap-1 text-amber-600"
+            title={t("ui.characters.charactermemoriestab.embeddingUnavailableHint")}
+          >
             <AlertTriangle size="0.75rem" />
             {t("ui.characters.charactermemoriestab.textOnly")}
           </span>
@@ -217,7 +232,10 @@ function DayGroup({
   const add = async () => {
     if (!newText.trim()) return;
     try {
-      await addMemory.mutateAsync({ characterId, input: { dayId: view.day.id, text: newText, importance: newImportance } });
+      await addMemory.mutateAsync({
+        characterId,
+        input: { dayId: view.day.id, text: newText, importance: newImportance },
+      });
       setNewText("");
       setNewImportance(3);
       toast.success(t("ui.characters.charactermemoriestab.memoryAdded"));
@@ -232,7 +250,9 @@ function DayGroup({
         {collapsed ? <ChevronRight size="1rem" /> : <ChevronDown size="1rem" />}
         <span className="font-semibold">{dateLabel(view.day.windowEndAt)}</span>
         <StatusBadge status={view.day.status} />
-        <span className="text-xs text-[var(--muted-foreground)]">{t("ui.characters.charactermemoriestab.memoryCount", { count: view.memories.length })}</span>
+        <span className="text-xs text-[var(--muted-foreground)]">
+          {t("ui.characters.charactermemoriestab.memoryCount", { count: view.memories.length })}
+        </span>
         <span className="ml-auto text-xs text-[var(--muted-foreground)]">{view.day.handoverTime}</span>
       </button>
       {!collapsed && (
@@ -257,7 +277,9 @@ function DayGroup({
               />
             ))
           ) : (
-            <p className="rounded-lg bg-[var(--accent)]/20 px-3 py-3 text-sm text-[var(--muted-foreground)]">{t("ui.characters.charactermemoriestab.noMemories")}</p>
+            <p className="rounded-lg bg-[var(--accent)]/20 px-3 py-3 text-sm text-[var(--muted-foreground)]">
+              {t("ui.characters.charactermemoriestab.noMemories")}
+            </p>
           )}
           {view.day.status !== "deleted" && (
             <div className="flex flex-col gap-2 rounded-xl border border-dashed border-[var(--border)] p-2 sm:flex-row">
@@ -276,7 +298,12 @@ function DayGroup({
                 onChange={(event) => setNewImportance(Math.max(1, Math.min(5, Number(event.target.value) || 1)))}
                 className="w-14 rounded-lg border border-[var(--border)] bg-[var(--background)] px-1 py-2 text-center text-sm"
               />
-              <button type="button" onClick={() => void add()} disabled={addMemory.isPending || !newText.trim()} className="inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--primary)] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+              <button
+                type="button"
+                onClick={() => void add()}
+                disabled={addMemory.isPending || !newText.trim()}
+                className="inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--primary)] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              >
                 {addMemory.isPending ? <Loader2 size="0.75rem" className="animate-spin" /> : <Plus size="0.75rem" />}
                 {t("ui.characters.charactermemoriestab.addMemory")}
               </button>
@@ -293,7 +320,11 @@ function DayGroup({
                 }}
                 className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--accent)] disabled:opacity-50"
               >
-                {regenerate.isPending ? <Loader2 size="0.75rem" className="animate-spin" /> : <RefreshCw size="0.75rem" />}
+                {regenerate.isPending ? (
+                  <Loader2 size="0.75rem" className="animate-spin" />
+                ) : (
+                  <RefreshCw size="0.75rem" />
+                )}
                 {t("ui.characters.charactermemoriestab.regenerate")}
               </button>
             )}
@@ -325,8 +356,17 @@ function MissingDayRow({ missing, characterId }: { missing: CharacterDailyMemory
     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-[var(--border)] px-3 py-2.5">
       <span className="font-medium">{dateLabel(missing.windowEndAt)}</span>
       <StatusBadge status="deleted" />
-      <span className="text-xs text-[var(--muted-foreground)]">{missing.reason === "deleted" ? t("ui.characters.charactermemoriestab.deletedDay") : t("ui.characters.charactermemoriestab.missingDay")}</span>
-      <button type="button" onClick={() => generate.mutate({ characterId, window: missing })} disabled={generate.isPending} className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+      <span className="text-xs text-[var(--muted-foreground)]">
+        {missing.reason === "deleted"
+          ? t("ui.characters.charactermemoriestab.deletedDay")
+          : t("ui.characters.charactermemoriestab.missingDay")}
+      </span>
+      <button
+        type="button"
+        onClick={() => generate.mutate({ characterId, window: missing })}
+        disabled={generate.isPending}
+        className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+      >
         {generate.isPending ? <Loader2 size="0.75rem" className="animate-spin" /> : <RefreshCw size="0.75rem" />}
         {t("ui.characters.charactermemoriestab.generateMissing")}
       </button>
@@ -362,14 +402,23 @@ export function CharacterMemoriesTab({ characterId }: CharacterMemoriesTabProps)
     });
   }, [settingsDirty, settingsQuery.data]);
 
-  const days = useMemo(() => [...(daysQuery.data?.days ?? [])].sort((a, b) => b.day.windowEndAt.localeCompare(a.day.windowEndAt)), [daysQuery.data?.days]);
+  const days = useMemo(
+    () => [...(daysQuery.data?.days ?? [])].sort((a, b) => b.day.windowEndAt.localeCompare(a.day.windowEndAt)),
+    [daysQuery.data?.days],
+  );
   const missingDays = daysQuery.data?.missingDays ?? [];
   const connections = useMemo(() => {
     const rows = Array.isArray(connectionsQuery.data) ? connectionsQuery.data : [];
     return rows.filter((connection): connection is { id: string; name: string; provider?: string; model?: string } => {
       if (!connection || typeof connection !== "object") return false;
       const row = connection as Record<string, unknown>;
-      return typeof row.id === "string" && typeof row.name === "string" && row.provider !== "image_generation" && row.provider !== "video_generation" && row.provider !== "audio";
+      return (
+        typeof row.id === "string" &&
+        typeof row.name === "string" &&
+        row.provider !== "image_generation" &&
+        row.provider !== "video_generation" &&
+        row.provider !== "audio"
+      );
     });
   }, [connectionsQuery.data]);
 
@@ -389,11 +438,23 @@ export function CharacterMemoriesTab({ characterId }: CharacterMemoriesTabProps)
   };
 
   if (settingsQuery.isLoading || daysQuery.isLoading) {
-    return <div className="flex min-h-64 items-center justify-center"><Loader2 className="animate-spin text-[var(--primary)]" /></div>;
+    return (
+      <div className="flex min-h-64 items-center justify-center">
+        <Loader2 className="animate-spin text-[var(--primary)]" />
+      </div>
+    );
   }
 
   if (settingsQuery.isError || daysQuery.isError) {
-    return <div role="alert" className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600"><AlertTriangle size="1rem" />{t("ui.characters.charactermemoriestab.loadFailed")}</div>;
+    return (
+      <div
+        role="alert"
+        className="flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600"
+      >
+        <AlertTriangle size="1rem" />
+        {t("ui.characters.charactermemoriestab.loadFailed")}
+      </div>
+    );
   }
 
   return (
@@ -402,37 +463,195 @@ export function CharacterMemoriesTab({ characterId }: CharacterMemoriesTabProps)
         <div className="mb-4 flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
             <h2 className="text-base font-semibold">{t("ui.characters.charactermemoriestab.title")}</h2>
-            <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("ui.characters.charactermemoriestab.description")}</p>
+            <p className="mt-1 text-xs text-[var(--muted-foreground)]">
+              {t("ui.characters.charactermemoriestab.description")}
+            </p>
           </div>
           <label className="inline-flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" checked={settings.enabled} onChange={(event) => update("enabled", event.target.checked)} className="size-4 accent-[var(--primary)]" />
+            <input
+              type="checkbox"
+              checked={settings.enabled}
+              onChange={(event) => update("enabled", event.target.checked)}
+              className="size-4 accent-[var(--primary)]"
+            />
             {t("ui.characters.charactermemoriestab.enabled")}
           </label>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="flex flex-col gap-1 text-xs font-medium"><span>{t("ui.characters.charactermemoriestab.handoverTime")}</span><input type="time" value={settings.handoverTime} onChange={(event) => update("handoverTime", event.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-sm" /></label>
-          <label className="flex flex-col gap-1 text-xs font-medium"><span>{t("ui.characters.charactermemoriestab.formationConnection")}</span><select value={settings.formationConnectionId ?? ""} onChange={(event) => update("formationConnectionId", event.target.value || null)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-sm"><option value="">{t("ui.characters.charactermemoriestab.agentDefault")}</option>{connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}{connection.model ? t("ui.characters.characterversionhistorypanel.value1", { value1: connection.model }) : ""}</option>)}</select></label>
-          <label className="flex flex-col gap-1 text-xs font-medium"><span>{t("ui.characters.charactermemoriestab.recentMessages")}</span><input type="number" min={0} max={100} value={settings.retrievalMessageCount} onChange={(event) => update("retrievalMessageCount", Math.max(0, Number(event.target.value) || 0))} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-sm" /></label>
+          <label className="flex flex-col gap-1 text-xs font-medium">
+            <span>{t("ui.characters.charactermemoriestab.handoverTime")}</span>
+            <input
+              type="time"
+              value={settings.handoverTime}
+              onChange={(event) => update("handoverTime", event.target.value)}
+              className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-sm"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium">
+            <span>{t("ui.characters.charactermemoriestab.formationConnection")}</span>
+            <select
+              value={settings.formationConnectionId ?? ""}
+              onChange={(event) => update("formationConnectionId", event.target.value || null)}
+              className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-sm"
+            >
+              <option value="">{t("ui.characters.charactermemoriestab.agentDefault")}</option>
+              {connections.map((connection) => (
+                <option key={connection.id} value={connection.id}>
+                  {connection.name}
+                  {connection.model
+                    ? t("ui.characters.characterversionhistorypanel.value1", { value1: connection.model })
+                    : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium">
+            <span>{t("ui.characters.charactermemoriestab.recentMessages")}</span>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={settings.retrievalMessageCount}
+              onChange={(event) => update("retrievalMessageCount", Math.max(0, Number(event.target.value) || 0))}
+              className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-sm"
+            />
+          </label>
         </div>
         <div className="mt-4 grid gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
           {(["semanticWeight", "importanceWeight", "recencyWeight", "minimumRankPercent"] as const).map((key) => (
-            <label key={key} className="flex flex-col gap-1 text-xs font-medium"><span>{t(`ui.characters.charactermemoriestab.${key}`)}</span><input type="range" min={0} max={100} value={settings[key]} onChange={(event) => update(key, Number(event.target.value))} /><span className="text-right text-[var(--muted-foreground)]">{settings[key]}%</span></label>
+            <label key={key} className="flex flex-col gap-1 text-xs font-medium">
+              <span>{t(`ui.characters.charactermemoriestab.${key}`)}</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={settings[key]}
+                onChange={(event) => update(key, Number(event.target.value))}
+              />
+              <span className="text-right text-[var(--muted-foreground)]">{settings[key]}%</span>
+            </label>
           ))}
         </div>
-        <label className="mt-4 flex flex-col gap-1 text-xs font-medium"><span>{t("ui.characters.charactermemoriestab.formationPrompt")}</span><textarea value={settings.formationPrompt} onChange={(event) => update("formationPrompt", event.target.value)} rows={4} className="resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-sm" /></label>
-        <div className="mt-2 flex flex-wrap justify-end gap-2"><button type="button" onClick={() => update("formationPrompt", CHARACTER_DAILY_MEMORY_DEFAULT_PROMPT)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--accent)]"><X size="0.75rem" />{t("ui.characters.charactermemoriestab.reset")}</button><button type="button" onClick={() => void save()} disabled={!settingsDirty || patchSettings.isPending} className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">{patchSettings.isPending ? <Loader2 size="0.75rem" className="animate-spin" /> : <Check size="0.75rem" />}{t("ui.characters.charactermemoriestab.saveSettings")}</button></div>
+        <label className="mt-4 flex flex-col gap-1 text-xs font-medium">
+          <span>{t("ui.characters.charactermemoriestab.formationPrompt")}</span>
+          <textarea
+            value={settings.formationPrompt}
+            onChange={(event) => update("formationPrompt", event.target.value)}
+            rows={4}
+            className="resize-y rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-sm"
+          />
+        </label>
+        <div className="mt-2 flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => update("formationPrompt", CHARACTER_DAILY_MEMORY_DEFAULT_PROMPT)}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--accent)]"
+          >
+            <X size="0.75rem" />
+            {t("ui.characters.charactermemoriestab.reset")}
+          </button>
+          <button
+            type="button"
+            onClick={() => void save()}
+            disabled={!settingsDirty || patchSettings.isPending}
+            className="inline-flex items-center gap-1 rounded-lg bg-[var(--primary)] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+          >
+            {patchSettings.isPending ? <Loader2 size="0.75rem" className="animate-spin" /> : <Check size="0.75rem" />}
+            {t("ui.characters.charactermemoriestab.saveSettings")}
+          </button>
+        </div>
       </section>
 
       <section className="rounded-2xl border border-[var(--border)] bg-[var(--sidebar)]/20 p-4">
-        <div className="flex flex-wrap items-end gap-3"><label className="flex min-w-56 flex-1 flex-col gap-1 text-xs font-medium"><span>{t("ui.characters.charactermemoriestab.previewConversation")}</span><select value={previewChatId} onChange={(event) => setPreviewChatId(event.target.value)} className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-sm"><option value="">{t("ui.characters.charactermemoriestab.chooseConversation")}</option>{(conversationsQuery.data ?? []).map((conversation) => <option key={conversation.id} value={conversation.id}>{conversation.name}</option>)}</select></label><button type="button" disabled={!previewChatId || preview.isPending} onClick={() => preview.mutate({ characterId, chatId: previewChatId })} className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--accent)] disabled:opacity-50">{preview.isPending ? <Loader2 size="0.75rem" className="animate-spin" /> : <RefreshCw size="0.75rem" />}{t("ui.characters.charactermemoriestab.preview")}</button></div>
-        {preview.isError && <p role="alert" className="mt-3 text-xs text-red-600">{errorMessage(preview.error, t("ui.characters.charactermemoriestab.previewFailed"))}</p>}
-        {preview.data && <div className="mt-3 space-y-3 rounded-xl bg-[var(--accent)]/20 p-3"><p className="text-xs font-semibold">{t("ui.characters.charactermemoriestab.previewResults")}</p>{preview.data.days.length === 0 ? <p className="text-xs text-[var(--muted-foreground)]">{t("ui.characters.charactermemoriestab.noMatches")}</p> : preview.data.days.map((day) => <div key={day.date} className="space-y-1.5"><h3 className="text-xs font-semibold text-[var(--muted-foreground)]">{day.date}</h3>{day.memories.map((memory, index) => <div key={`${day.date}-${index}`} className="flex items-start gap-2 text-sm"><span className="mt-0.5 rounded bg-[var(--primary)]/15 px-1.5 py-0.5 text-xs font-semibold">{memory.importance}</span><span>{memory.text}</span></div>)}</div>)}</div>}
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex min-w-56 flex-1 flex-col gap-1 text-xs font-medium">
+            <span>{t("ui.characters.charactermemoriestab.previewConversation")}</span>
+            <select
+              value={previewChatId}
+              onChange={(event) => setPreviewChatId(event.target.value)}
+              className="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-2 text-sm"
+            >
+              <option value="">{t("ui.characters.charactermemoriestab.chooseConversation")}</option>
+              {(conversationsQuery.data ?? []).map((conversation) => (
+                <option key={conversation.id} value={conversation.id}>
+                  {conversation.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            disabled={!previewChatId || preview.isPending}
+            onClick={() => preview.mutate({ characterId, chatId: previewChatId })}
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-semibold hover:bg-[var(--accent)] disabled:opacity-50"
+          >
+            {preview.isPending ? <Loader2 size="0.75rem" className="animate-spin" /> : <RefreshCw size="0.75rem" />}
+            {t("ui.characters.charactermemoriestab.preview")}
+          </button>
+        </div>
+        {preview.isError && (
+          <p role="alert" className="mt-3 text-xs text-red-600">
+            {errorMessage(preview.error, t("ui.characters.charactermemoriestab.previewFailed"))}
+          </p>
+        )}
+        {preview.data && (
+          <div className="mt-3 space-y-3 rounded-xl bg-[var(--accent)]/20 p-3">
+            <p className="text-xs font-semibold">{t("ui.characters.charactermemoriestab.previewResults")}</p>
+            {preview.data.days.length === 0 ? (
+              <p className="text-xs text-[var(--muted-foreground)]">
+                {t("ui.characters.charactermemoriestab.noMatches")}
+              </p>
+            ) : (
+              preview.data.days.map((day) => (
+                <div key={day.date} className="space-y-1.5">
+                  <h3 className="text-xs font-semibold text-[var(--muted-foreground)]">{day.date}</h3>
+                  {day.memories.map((memory, index) => (
+                    <div key={`${day.date}-${index}`} className="flex items-start gap-2 text-sm">
+                      <span className="mt-0.5 rounded bg-[var(--primary)]/15 px-1.5 py-0.5 text-xs font-semibold">
+                        {memory.importance}
+                      </span>
+                      <span>{memory.text}</span>
+                    </div>
+                  ))}
+                </div>
+              ))
+            )}
+          </div>
+        )}
       </section>
 
       <section className="flex min-h-0 flex-col gap-3">
-        <div className="flex items-center gap-2"><h2 className="text-base font-semibold">{t("ui.characters.charactermemoriestab.days")}</h2><span className="text-xs text-[var(--muted-foreground)]">{t("ui.characters.charactermemoriestab.dayCount", { count: days.length })}</span></div>
-        {missingDays.map((missing) => <MissingDayRow key={`${missing.windowEndAt}-${missing.reason}`} missing={missing} characterId={characterId} />)}
-        {days.length === 0 && missingDays.length === 0 ? <div className="rounded-xl border border-dashed border-[var(--border)] px-4 py-8 text-center text-sm text-[var(--muted-foreground)]">{t("ui.characters.charactermemoriestab.noDays")}</div> : days.map((view) => <DayGroup key={view.day.id} view={view} characterId={characterId} collapsed={collapsedDays.has(view.day.id)} onToggle={() => setCollapsedDays((current) => { const next = new Set(current); if (next.has(view.day.id)) next.delete(view.day.id); else next.add(view.day.id); return next; })} />)}
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold">{t("ui.characters.charactermemoriestab.days")}</h2>
+          <span className="text-xs text-[var(--muted-foreground)]">
+            {t("ui.characters.charactermemoriestab.dayCount", { count: days.length })}
+          </span>
+        </div>
+        {missingDays.map((missing) => (
+          <MissingDayRow key={`${missing.windowEndAt}-${missing.reason}`} missing={missing} characterId={characterId} />
+        ))}
+        {days.length === 0 && missingDays.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[var(--border)] px-4 py-8 text-center text-sm text-[var(--muted-foreground)]">
+            {t("ui.characters.charactermemoriestab.noDays")}
+          </div>
+        ) : (
+          days.map((view) => (
+            <DayGroup
+              key={view.day.id}
+              view={view}
+              characterId={characterId}
+              collapsed={collapsedDays.has(view.day.id)}
+              onToggle={() =>
+                setCollapsedDays((current) => {
+                  const next = new Set(current);
+                  if (next.has(view.day.id)) next.delete(view.day.id);
+                  else next.add(view.day.id);
+                  return next;
+                })
+              }
+            />
+          ))
+        )}
       </section>
     </div>
   );

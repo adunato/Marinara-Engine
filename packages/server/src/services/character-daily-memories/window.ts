@@ -1,4 +1,8 @@
-import { getZonedDateParts, normalizePromptTimeZone, resolveZonedWallClockToInstant } from "../conversation/timezone.js";
+import {
+  getZonedDateParts,
+  normalizePromptTimeZone,
+  resolveZonedWallClockToInstant,
+} from "../conversation/timezone.js";
 import type { CharacterDailyMemoryWindow } from "@marinara-engine/shared";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,7 +38,10 @@ export function resolveHandoverInstant(
   handoverTime: string,
   timeZone?: string,
 ): Date {
-  const parts = calendarDate instanceof Date || typeof calendarDate === "string" ? calendarDateParts(calendarDate, timeZone) : calendarDate;
+  const parts =
+    calendarDate instanceof Date || typeof calendarDate === "string"
+      ? calendarDateParts(calendarDate, timeZone)
+      : calendarDate;
   const { hour, minute } = parseHandoverTime(handoverTime);
   return resolveZonedWallClockToInstant({ ...parts, hour, minute, second: 0 }, normalizePromptTimeZone(timeZone));
 }
@@ -56,7 +63,8 @@ export function mostRecentCompletedWindow(now: Date | string, handoverTime: stri
   if (Number.isNaN(instant.getTime())) throw new Error("Invalid date");
   const today = calendarDateParts(instant, timeZone);
   let end = resolveHandoverInstant(today, handoverTime, timeZone);
-  if (end.getTime() > instant.getTime()) end = resolveHandoverInstant(shiftCalendarDate(today, -1), handoverTime, timeZone);
+  if (end.getTime() > instant.getTime())
+    end = resolveHandoverInstant(shiftCalendarDate(today, -1), handoverTime, timeZone);
   return windowForEnd(end, handoverTime, timeZone);
 }
 

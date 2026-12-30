@@ -227,9 +227,7 @@ export async function buildCharacterDailyMemoryTranscript(args: {
       "Character",
     ),
   );
-  const identity = chatRows[0]
-    ? await resolveChatUserIdentity(createCharactersStorage(args.db), chatRows[0])
-    : null;
+  const identity = chatRows[0] ? await resolveChatUserIdentity(createCharactersStorage(args.db), chatRows[0]) : null;
   const userName = identity?.name.trim() || "User";
   return args.source.messages
     .map((message) => {

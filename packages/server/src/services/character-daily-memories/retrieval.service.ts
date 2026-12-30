@@ -125,9 +125,7 @@ export function buildCharacterDailyMemoryRoleplayQuery(
 }
 
 /** Build the transient, untrusted reference block used by the Roleplay prompt. */
-export function buildCharacterDailyMemoryRoleplayPromptBlock(
-  results: CharacterDailyMemoryPromptResult[],
-): string {
+export function buildCharacterDailyMemoryRoleplayPromptBlock(results: CharacterDailyMemoryPromptResult[]): string {
   return buildCharacterDailyMemoryPromptBlock(results);
 }
 

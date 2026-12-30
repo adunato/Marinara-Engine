@@ -23,7 +23,7 @@ Pick the character when you start a chat. See [Roleplay Mode: Getting Started](.
 
 ## The Character Editor at a glance
 
-The Character Editor replaces the chat area with a full-page workspace. On a wide screen the tabs are a row of buttons across the header. At some middle widths the buttons show only their icons; point at one to see its name. On a narrow screen they fold into a menu under the name. The tabs, in order, are **Metadata**, **Card**, **Onboarding**, **Convo**, **Lorebook**, **Images**, **Colors**, **Voice**, **Stats** and **Advanced**. Each tab jumps to its section of one long form, so you can also scroll.
+The Character Editor replaces the chat area with a full-page workspace. On a wide screen the tabs are a row of buttons across the header. At some middle widths the buttons show only their icons; point at one to see its name. On a narrow screen they fold into a menu under the name. The tabs, in order, are **Metadata**, **Card**, **Onboarding**, **Convo**, **Lorebook**, **Images**, **Memories**, **Colors**, **Voice**, **Stats** and **Advanced**. Each tab jumps to its section of one long form, so you can also scroll.
 
 The header holds the parts you use most:
 
@@ -49,7 +49,7 @@ Tabs that have their own guide:
 | **Images** | [Character Sprites](sprites.md) and [Character and Persona Galleries](galleries.md). See [Images tab](#images-tab) below. |
 | **Colors** and **Stats** | [Character Colors and Roleplay Stats](colors-and-stats.md) |
 
-The sections below cover **Metadata**, **Card**, **Images**, **Voice** and **Advanced**, plus avatars and version history.
+The sections below cover **Metadata**, **Card**, **Images**, **Memories**, **Voice** and **Advanced**, plus avatars and version history.
 
 
 ## Images tab
@@ -62,6 +62,22 @@ The **Images** tab gathers how a character looks in pictures. Its buttons at the
 - **Gallery**: images and videos kept with the character. See [Character and Persona Galleries](galleries.md).
 
 A persona's **Images** tab has the same parts except **Selfie instructions**.
+
+## Memories tab
+
+Daily memories belong to the character, not to one chat, so what happens in one Conversation can come up in another Conversation or in a Roleplay chat.
+
+- **Enable daily memories** turns them on for this character. They are off by default.
+- Each day at **Day boundary time** (`04:00` by default), Marinara reads the last 24 hours of every Conversation the character took part in and asks the AI for up to ten memories, each with an importance from 1 to 5. This uses one AI request per Conversation with activity that day. Two Conversations are never mixed in one request. Roleplay and Game chats are not read.
+- **Memory formation connection** and **Memory formation prompt** choose the connection and instructions used for that request.
+- If Marinara was closed at the boundary time, it catches up on the missed days the next time it starts.
+- You can add, edit and delete memories, or generate and regenerate a day. Regenerating keeps the old memories until the new ones are complete.
+
+When the character replies in a Conversation, or in a Roleplay chat with one character, Marinara compares recent messages with the saved memories and adds the matching ones to the prompt, grouped by day. In a group Conversation where characters reply individually, each one receives only their own. Shared multiplayer rooms never receive them.
+
+The three weights set how much meaning, importance and age count in the ranking. **Minimum rank** drops memories that score below that percentage of the best match. There is no fixed limit on how many are added, so raise it if the prompt grows too large. **Preview** shows which memories a chosen Conversation would match.
+
+The optional `search_character_daily_memories` tool lets the character look up memories during a reply, when one character is replying. Tick it under **Function Calling** in Chat Settings.
 
 ## Metadata tab
 

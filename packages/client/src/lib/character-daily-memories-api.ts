@@ -46,14 +46,12 @@ const path = (characterId: string, suffix: string) =>
   `/characters/${encodeURIComponent(characterId)}/daily-memories${suffix}`;
 
 export const characterDailyMemoriesApi = {
-  getSettings: (characterId: string) =>
-    api.get<CharacterDailyMemorySettings>(path(characterId, "/settings")),
+  getSettings: (characterId: string) => api.get<CharacterDailyMemorySettings>(path(characterId, "/settings")),
 
   patchSettings: (characterId: string, patch: CharacterDailyMemorySettingsPatch) =>
     api.patch<CharacterDailyMemorySettings>(path(characterId, "/settings"), patch),
 
-  getDays: (characterId: string) =>
-    api.get<CharacterDailyMemoryDaysResponse>(path(characterId, "/days")),
+  getDays: (characterId: string) => api.get<CharacterDailyMemoryDaysResponse>(path(characterId, "/days")),
 
   generate: (characterId: string, window: CharacterDailyMemoryWindow) =>
     api.post<CharacterDailyMemoryDayView>(path(characterId, "/generate"), window),
@@ -69,10 +67,7 @@ export const characterDailyMemoriesApi = {
 
   updateMemory: (characterId: string, input: UpdateCharacterDailyMemoryInput) => {
     const { memoryId, ...patch } = input;
-    return api.patch<CharacterDailyMemory>(
-      path(characterId, `/memories/${encodeURIComponent(memoryId)}`),
-      patch,
-    );
+    return api.patch<CharacterDailyMemory>(path(characterId, `/memories/${encodeURIComponent(memoryId)}`), patch);
   },
 
   deleteMemory: (characterId: string, memoryId: string) =>
