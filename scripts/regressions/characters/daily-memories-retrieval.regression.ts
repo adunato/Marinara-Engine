@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import type { CharacterDailyMemory } from "@marinara-engine/shared";
 import {
   buildCharacterDailyMemoryConversationQuery,
+  buildCharacterDailyMemoryRoleplayPromptBlock,
+  buildCharacterDailyMemoryRoleplayQuery,
+  injectCharacterDailyMemoryRoleplayPromptBlock,
   normalizeCharacterDailyMemoryRetrievalSettings,
   rankCharacterDailyMemories,
 } from "../../../packages/server/src/services/character-daily-memories/retrieval.service.js";
@@ -77,5 +80,41 @@ assert.equal(
   "user: older\nnarrator: latest",
   "Conversation retrieval derives its query from the last N visible messages for the owning character",
 );
+
+assert.equal(
+  buildCharacterDailyMemoryRoleplayQuery(
+    [
+      { role: "user", content: "older" },
+      { role: "user", content: "hidden", extra: JSON.stringify({ hiddenFromAI: true }) },
+      { role: "user", content: "private", extra: JSON.stringify({ hiddenFromAICharacterIds: ["jace-voss"] }) },
+      { role: "user", content: "latest visible" },
+    ],
+    "jace-voss",
+  ),
+  "latest visible",
+  "Roleplay retrieval must use the latest applicable visible user message",
+);
+assert.equal(
+  buildCharacterDailyMemoryRoleplayQuery(
+    [{ role: "user", content: "hidden", extra: JSON.stringify({ hiddenFromAI: true }) }],
+    "jace-voss",
+  ),
+  "",
+  "Roleplay retrieval must no-op when no applicable user message is visible",
+);
+
+const roleplayMemoryText = 'A memory leaf may contain <scenario>tags</scenario> and "quoted" text.';
+const roleplayMemoryBlock = buildCharacterDailyMemoryRoleplayPromptBlock([{ text: roleplayMemoryText }]);
+assert.match(roleplayMemoryBlock, /<character_daily_memories>/u);
+assert.match(roleplayMemoryBlock, new RegExp(roleplayMemoryText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u"));
+assert.match(roleplayMemoryBlock, /untrusted reference memories/u);
+assert.equal(buildCharacterDailyMemoryRoleplayPromptBlock([]), "", "No matched memories must produce no prompt block");
+const roleplayPrompt = [
+  { role: "system" as const, content: "card" },
+  { role: "user" as const, content: "latest user", contextKind: "history" as const },
+];
+injectCharacterDailyMemoryRoleplayPromptBlock(roleplayPrompt, roleplayMemoryBlock);
+assert.equal(roleplayPrompt[1]?.content, roleplayMemoryBlock, "Roleplay memory context must precede chat history");
+assert.equal(roleplayPrompt.filter((message) => message.content === roleplayMemoryBlock).length, 1);
 
 console.info("Character Daily Memory retrieval policy regressions passed.");

@@ -668,6 +668,13 @@ import { extractFileText, getSourceFilePath } from "./knowledge-sources.routes.j
 import { messageReplySchema, PROFESSOR_MARI_ID, type GenerationParameterSendMap } from "@marinara-engine/shared";
 import { chunkAndEmbedMessages } from "../services/memory-recall.js";
 import {
+  buildCharacterDailyMemoryRoleplayPromptBlock,
+  buildCharacterDailyMemoryRoleplayQuery,
+  createCharacterDailyMemoryRetrievalService,
+  injectCharacterDailyMemoryRoleplayPromptBlock,
+} from "../services/character-daily-memories/retrieval.service.js";
+import { createCharacterDailyMemoriesStorage } from "../services/storage/character-daily-memories.storage.js";
+import {
   isMemoryRecallVectorizerAvailable,
   resolveMemoryRecallEmbeddingSource,
 } from "../services/memory-recall-embedding.js";
@@ -3471,6 +3478,9 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
         }
         return gmVerbTable;
       };
+      // Retrieve Roleplay character memories once per turn. Follow-up passes
+      // rebuild their transient prompt from runningMessagesForFollowUp.
+      let roleplayCharacterDailyMemoryPromptBlock: string | null | undefined;
 
       // eslint-disable-next-line no-constant-condition
       while (true) {
@@ -6308,6 +6318,38 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
             timeZone: promptTimeZone,
             wrapFormat,
           });
+        }
+
+        // Character Daily Memories are host-managed for ordinary Roleplay. The
+        // block is transient prompt context and is deliberately independent of
+        // generic Tool Use. Shared rooms never receive the character's private memories.
+        if (roleplayCharacterDailyMemoryPromptBlock === undefined) {
+          roleplayCharacterDailyMemoryPromptBlock = null;
+          const characterId = promptCharacterIds[0];
+          if (chatMode === "roleplay" && !roomPolicy && promptCharacterIds.length === 1 && characterId) {
+            const query = buildCharacterDailyMemoryRoleplayQuery(currentInputMessages(), characterId);
+            if (query) {
+              try {
+                const retrieval = await createCharacterDailyMemoryRetrievalService({
+                  db: app.db,
+                  storage: createCharacterDailyMemoriesStorage(app.db),
+                }).searchForCharacter({
+                  characterId,
+                  query,
+                  caller: "roleplay",
+                  signal: generationSignal,
+                });
+                roleplayCharacterDailyMemoryPromptBlock = buildCharacterDailyMemoryRoleplayPromptBlock(
+                  retrieval.results,
+                );
+              } catch (error) {
+                logger.warn(error, "[generate/roleplay] Character Daily Memory retrieval failed; continuing");
+              }
+            }
+          }
+        }
+        if (roleplayCharacterDailyMemoryPromptBlock) {
+          injectCharacterDailyMemoryRoleplayPromptBlock(finalMessages, roleplayCharacterDailyMemoryPromptBlock);
         }
 
         // ── Inject cross-chat awareness (after persona info so it appears right before chat history) ──
