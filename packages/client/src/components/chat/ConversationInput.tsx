@@ -75,6 +75,7 @@ import {
   formatTextQuotes,
   includesTextForMatch,
   MARI_STARTER_CHIPS,
+  normalizeGroupChatMode,
   normalizeTextForMatch,
   PROFESSOR_MARI_ID,
   startsWithTextForMatch,
@@ -1889,7 +1890,11 @@ export function ConversationInput({
     },
     [activeChatId, isSendBlocked, delayedCharacterInfo, generate, guideGenerations, hasInput, localizeUi],
   );
-  const showCharPicker = !!chatCharacters && chatCharacters.length > 1 && !!activeChatCharacters?.length;
+  // Sequential and Smart choose the speakers themselves, so only Manual order offers the picker.
+  const isManualResponseOrder =
+    normalizeGroupChatMode(chatMetadata.groupChatMode) === "individual" && chatMetadata.groupResponseOrder === "manual";
+  const showCharPicker =
+    isManualResponseOrder && !!chatCharacters && chatCharacters.length > 1 && !!activeChatCharacters?.length;
   const showDraftTranslateButton = chatMetadata.showInputTranslateButton === true;
   const mobilePickerTabs: ConversationMediaPickerTab[] = [
     { id: "emoji", label: "Emoji" },

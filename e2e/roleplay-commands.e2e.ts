@@ -684,6 +684,20 @@ test("Conversation Trigger Response makes the chosen character reply now, guided
     // Bob's waiting reply was dropped, and the draft stays for the next turn.
     await expect(page.getByText("Bob is busy", { exact: false })).toHaveCount(0);
     await expect(composer).toHaveValue("Answer Bob's question.");
+    // Only Individual mode with Manual order offers the picker.
+    const trigger = page.getByRole("button", { name: /^Trigger character response/u });
+    for (const [settings, count] of [
+      [{ groupResponseOrder: "sequential" }, 0],
+      [{ groupResponseOrder: "smart" }, 0],
+      [{ groupResponseOrder: "manual" }, 1],
+      [{ groupChatMode: "merged" }, 0],
+    ] as const) {
+      const patched = await request.patch(`/api/chats/${chat.id}/metadata`, { data: settings });
+      expect(patched.ok(), await patched.text()).toBeTruthy();
+      await page.reload();
+      await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+      await expect(trigger).toHaveCount(count);
+    }
   } finally {
     await fixture.cleanup();
     provider.closeAllConnections();
