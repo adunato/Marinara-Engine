@@ -109,6 +109,7 @@ export const CONVERSATION_SELFIE: PromptOverrideKeyDef<ConversationSelfieCtx> = 
       `Generate a prompt that describes a selfie photo of this character. Include:`,
       `- Physical appearance details (face, hair, eyes, skin)`,
       `- What they're wearing`,
+      `- Metion specifically any exposed body parts by name, including breasts, vagina, penis, ass, thighs`,
       `- Expression and pose (selfie angle)`,
       `- Setting/background from context`,
       `- Lighting and mood`,
