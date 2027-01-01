@@ -2,8 +2,8 @@ services:
   phoenix:
     image: arizephoenix/phoenix:version-19.3.0
     ports:
-      - "127.0.0.1:6007:6006"
-      - "127.0.0.1:4317:4317"
+      - "6007:6006"
+      - "4317:4317"
     environment:
       PHOENIX_WORKING_DIR: /mnt/data
     volumes:
