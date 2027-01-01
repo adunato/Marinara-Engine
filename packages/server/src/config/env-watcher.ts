@@ -82,10 +82,22 @@ const RESTART_REQUIRED_KEYS = new Set<string>([
   "STORAGE_CACHE_WINDOWS_BOOT_ID",
   "SHUTDOWN_WINDOWS_CONSOLE_SIGNALS",
   "SHUTDOWN_FORCE_EXIT_ON_REPEAT",
+  // Providers are decorated when constructed and the Phoenix SDK registers its
+  // exporter once, so tracing configuration needs a clean process restart.
+  "PHOENIX_LLM_TRACING_ENABLED",
+  "PHOENIX_COLLECTOR_ENDPOINT",
+  "PHOENIX_PROJECT",
+  "PHOENIX_API_KEY",
 ]);
 
 // Keys whose values must be masked when logged.
-const SENSITIVE_KEYS = new Set<string>(["BASIC_AUTH_PASS", "ADMIN_SECRET", "ENCRYPTION_KEY", "GIPHY_API_KEY"]);
+const SENSITIVE_KEYS = new Set<string>([
+  "BASIC_AUTH_PASS",
+  "ADMIN_SECRET",
+  "ENCRYPTION_KEY",
+  "GIPHY_API_KEY",
+  "PHOENIX_API_KEY",
+]);
 
 /** Debounce window for fs.watch events — editors fire several per save. */
 export const ENV_WATCH_DEBOUNCE_MS = 250;

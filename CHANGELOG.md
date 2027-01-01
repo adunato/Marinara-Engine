@@ -4,6 +4,8 @@ This file is the release-notes source of truth for Marinara Engine. Reuse these 
 
 ## [Unreleased]
 
+- Added opt-in OpenInference tracing for text-generation requests in Arize Phoenix, with a bundled local Docker launcher. If Phoenix is unavailable, requests run as usual.
+
 ## [2.5.3] - 2026-11-28
 
 ### Before you update
