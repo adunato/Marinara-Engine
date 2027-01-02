@@ -207,7 +207,7 @@ export interface Chat {
   metadata: ChatMetadata;
 }
 
-/** A directional, read-only source chat selected for Roleplay or Scene context. */
+/** A directional, read-only source chat selected for Conversation, Roleplay or Scene context. */
 export interface ChatContextSource {
   id: string;
   targetChatId: string;
@@ -348,6 +348,16 @@ export function normalizeSummaryTailMessages(value: unknown): number {
   if (!Number.isFinite(parsed) || parsed < MIN) return MIN;
   return parsed;
 }
+
+/** Limits for `ChatMetadata.sourceChatFullDays`. Today is one of the days. */
+export const SOURCE_CHAT_FULL_DAYS = { MIN: 1, MAX: 30, DEFAULT: 2 } as const;
+
+export function normalizeSourceChatFullDays(value: unknown): number {
+  const { MIN, MAX, DEFAULT } = SOURCE_CHAT_FULL_DAYS;
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT;
+  return Math.max(MIN, Math.min(MAX, Math.floor(value)));
+}
+
 export const CHAT_SUMMARY_OUTPUT_TOKENS = { MIN: 1, MAX: 32768, DEFAULT: 4096 } as const;
 
 export type GameStoryboardViewerDisplayMode = "floating" | "background";
@@ -978,6 +988,8 @@ export interface ChatMetadata {
    * Any non-negative whole number is accepted. Default: 10.
    */
   summaryTailMessages?: number;
+  /** How many days, counting today, a Conversation reads in full from its source chats. Older days use summaries. */
+  sourceChatFullDays?: number;
   /** When true or omitted, prior provider reasoning metadata is not replayed into future prompts. */
   excludePastReasoning?: boolean;
   /** Most recent assistant reasoning blocks to replay when enabled. Default: 1; 0 includes all. */

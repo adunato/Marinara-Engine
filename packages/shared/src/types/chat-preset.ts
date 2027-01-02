@@ -272,6 +272,7 @@ export const CHAT_PROFILE_FOLLOWER_SYNC_KEYS: readonly string[] = [
   "autoActiveCharacters", // Who keeps the active characters current
   // Conversation features
   "crossChatAwareness", // Characters remember their other chats
+  "sourceChatFullDays", // Days read in full from source chats
   "autonomousMessages", // Characters message on their own
   "autonomousDailyCapOverride", // Daily cap for those messages
   "characterExchanges", // Characters talk to each other

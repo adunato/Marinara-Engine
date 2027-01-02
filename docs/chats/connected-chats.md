@@ -38,9 +38,30 @@ Each reply reads every message sent today in those other Conversations. "Today" 
 
 ## Source Chats
 
-**Source Chats** is a section of a Roleplay or Scene's **Chat Settings**, and the last step of the Roleplay setup wizard. Pick up to 50 Conversation, Roleplay or Game chats, and every reply reads today's messages from them, in the order you picked them. This includes regenerated and impersonated replies.
+**Source Chats** is a section of **Chat Settings** in Conversations, Roleplays and Scenes. It works in one direction: the chats you pick never see the chat that reads them. The section is not available in shared multiplayer rooms.
 
-It works in one direction: the chats you pick never see the Roleplay. Private whispers and messages hidden from the AI are left out. Each picked chat shows how many messages it has today. The section is not available in shared multiplayer rooms.
+### In a Conversation
+
+Use this to let one character know about your chats with another, even if they share no characters. For example, a friend you confide in can follow your Conversation with the main character.
+
+1. Open the Conversation that should do the reading, then **Chat Settings → Source Chats**.
+2. Pick one or more Conversations.
+3. Set **Days read in full**. The default is 2: today and yesterday.
+
+Every reply, including a regenerated one, then reads:
+
+- All messages from those days.
+- The picked chat's own day and week summaries for the days before. A day that has no summary yet is read in full. Marinara writes a chat's missing summaries the next time a character replies there.
+
+Character memories are not shared. The reply is not told how the character knows all this, so say it in the character's card if it matters, for example that you confide in them.
+
+If a prompt does not fit the model's context window, Marinara first leaves out the picked chats' earlier days, then the oldest messages of the current chat, then the picked chats' recent days, and shows a notice. A branch of the Conversation keeps its source chats. **Cross-Chat Awareness** skips a chat you picked here, so nothing is sent twice.
+
+### In a Roleplay or Scene
+
+It is also the last step of the Roleplay setup wizard. Pick up to 50 Conversation, Roleplay or Game chats, and every reply reads today's messages from them, in the order you picked them. This includes regenerated and impersonated replies.
+
+Private whispers and messages hidden from the AI are left out. Each picked chat shows how many messages it has today.
 
 Today's messages have no size limit of their own, so busy chats make each request larger. If a prompt does not fit the model's context window, Marinara first leaves out the oldest messages of the current chat, then the messages from other chats as a whole, and shows a notice.
 
@@ -48,11 +69,11 @@ Today's messages have no size limit of their own, so busy chats make each reques
 
 Characters write these tags inside their messages. You do not need to do anything. This is how the two chats talk to each other.
 
-| Tag | What it does |
-| --- | --- |
-| `<influence>` | A one-time steer from the Conversation into the linked story chat. It affects the next linked turn, then it is used up. |
-| `<note>` | Saves a lasting fact from the Conversation into the story chat. It stays in the story chat's prompt on every turn until you clear it. |
-| `<ooc>` | Lets a Roleplay character step out of the story and reply to the linked Conversation. Marinara posts the text there. |
+| Tag           | What it does                                                                                                                          |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `<influence>` | A one-time steer from the Conversation into the linked story chat. It affects the next linked turn, then it is used up.               |
+| `<note>`      | Saves a lasting fact from the Conversation into the story chat. It stays in the story chat's prompt on every turn until you clear it. |
+| `<ooc>`       | Lets a Roleplay character step out of the story and reply to the linked Conversation. Marinara posts the text there.                  |
 
 ### Conversation Notes
 

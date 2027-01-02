@@ -4,6 +4,7 @@ This file is the release-notes source of truth for Marinara Engine. Reuse these 
 
 ## [Unreleased]
 
+- Conversations can now read other Conversations you pick under **Chat Settings → Source Chats**, even when they share no characters. Replies get the latest days in full (today and yesterday by default) and the picked chat's own summaries for the days before.
 - Added opt-in OpenInference tracing for text-generation requests in Arize Phoenix, with a bundled local Docker launcher. If Phoenix is unavailable, requests run as usual.
 
 ## [2.5.3] - 2026-11-28

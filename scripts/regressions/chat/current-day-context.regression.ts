@@ -158,7 +158,11 @@ try {
   const setSources = (sourceChatIds: string[], chatId = roleplay.id) =>
     app.inject({ method: "PUT", url: `/api/chats/${chatId}/context-sources`, payload: { sourceChatIds } });
   assert.equal((await setSources([roleplay.id])).statusCode, 400, "A chat is never its own source");
-  assert.equal((await setSources([peer.id], target.id)).statusCode, 400, "Only a Roleplay takes source chats");
+  assert.equal(
+    (await setSources([roleplay.id], target.id)).statusCode,
+    400,
+    "A Conversation takes only Conversations as sources",
+  );
   assert.equal((await setSources([stranger.id, peer.id, peer.id])).statusCode, 200);
 
   const picked = await requestFor({ chatId: roleplay.id, userMessage: "Continue" });

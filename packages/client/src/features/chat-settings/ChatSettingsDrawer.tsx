@@ -2038,7 +2038,9 @@ export function ChatSettingsDrawer({
             slurp2Installed={isCapabilityPackageAvailable(installedCapabilities, "slurp2")}
           />
 
-          {isRoleplayMode && !metadata.multiplayer && <ContextSourcesSection chatId={chat.id} />}
+          {(isConversation || isRoleplayMode) && !metadata.multiplayer && (
+            <ContextSourcesSection chatId={chat.id} metadata={metadata} isConversation={isConversation} />
+          )}
 
           {/* Notes from Conversation — durable notes saved by the connected conversation's character */}
           {!isConversation && chat.connectedChatId && <ConversationNotesSection chatId={chat.id} />}

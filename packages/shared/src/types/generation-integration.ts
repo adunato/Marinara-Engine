@@ -18,6 +18,8 @@ export interface ChatMessage {
   contextBoundary?: "atomic";
   /** Safe diagnostic label for an atomic context block; never contains transcript text. */
   contextLabel?: string;
+  /** An atomic block that gives way before chat history does, instead of after it. */
+  contextDropFirst?: boolean;
   /** For tool result messages */
   tool_call_id?: string;
   /** For assistant messages with tool calls */

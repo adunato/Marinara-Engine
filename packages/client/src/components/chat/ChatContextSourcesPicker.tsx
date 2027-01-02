@@ -11,7 +11,13 @@ type SourceFilter = "all" | Extract<ChatMode, "conversation" | "roleplay" | "gam
 type SourceMode = Exclude<SourceFilter, "all">;
 const MAX_SOURCES = 50;
 
-export function ChatContextSourcesPicker({ chatId }: { chatId: string }) {
+interface ChatContextSourcesPickerProps {
+  chatId: string;
+  /** A Conversation reads other Conversations only, including days before today. */
+  conversationsOnly?: boolean;
+}
+
+export function ChatContextSourcesPicker({ chatId, conversationsOnly = false }: ChatContextSourcesPickerProps) {
   const { t: localizeUi } = useUiTranslation();
   const { data: chats = [] } = useChats({ refetchOnMount: false });
   const { data: links = [], isLoading } = useChatContextSources(chatId);
@@ -24,11 +30,12 @@ export function ChatContextSourcesPicker({ chatId }: { chatId: string }) {
     () =>
       (chats as Chat[])
         .filter((candidate) => candidate.id !== chatId && ["conversation", "roleplay", "game"].includes(candidate.mode))
+        .filter((candidate) => !conversationsOnly || candidate.mode === "conversation")
         .filter((candidate) => filter === "all" || candidate.mode === filter)
         .filter((candidate) =>
           getConnectedChatDisplayName(candidate).toLowerCase().includes(search.trim().toLowerCase()),
         ),
-    [chatId, chats, filter, search],
+    [chatId, chats, conversationsOnly, filter, search],
   );
 
   const save = async (sourceChatId: string) => {
@@ -56,7 +63,11 @@ export function ChatContextSourcesPicker({ chatId }: { chatId: string }) {
   return (
     <div className="space-y-2">
       <p className="text-[0.6875rem] leading-relaxed text-[var(--muted-foreground)]">
-        {localizeUi("ui.chat.chatcontextsourcespicker.selectedChatsProvideTheirCompleteVisibleCurrentDayTranscript")}
+        {localizeUi(
+          conversationsOnly
+            ? "ui.chat.chatcontextsourcespicker.selectedConversationsProvideRecentDaysAndSummaries"
+            : "ui.chat.chatcontextsourcespicker.selectedChatsProvideTheirCompleteVisibleCurrentDayTranscript",
+        )}
       </p>
       {selectedIds.length > 0 && (
         <div className="space-y-1 rounded-lg bg-[var(--primary)]/10 p-2 ring-1 ring-[var(--primary)]/30">
@@ -112,17 +123,19 @@ export function ChatContextSourcesPicker({ chatId }: { chatId: string }) {
             placeholder={localizeUi("ui.chat.chatcontextsourcespicker.searchSourceChats")}
             className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-[var(--muted-foreground)]"
           />
-          <select
-            value={filter}
-            onChange={(event) => setFilter(event.target.value as SourceFilter)}
-            aria-label={localizeUi("ui.chat.chatcontextsourcespicker.filterSourceChats")}
-            className="max-w-28 bg-transparent text-[0.6875rem] text-[var(--muted-foreground)] outline-none"
-          >
-            <option value="all">{localizeUi("ui.chat.chatsettingsdrawer.spriteLayoutAll")}</option>
-            <option value="conversation">{localizeUi("settings.modes.conversations")}</option>
-            <option value="roleplay">{localizeUi("ui.noodle.noodlehome.roleplays")}</option>
-            <option value="game">{localizeUi("ui.noodle.noodlehome.games")}</option>
-          </select>
+          {!conversationsOnly && (
+            <select
+              value={filter}
+              onChange={(event) => setFilter(event.target.value as SourceFilter)}
+              aria-label={localizeUi("ui.chat.chatcontextsourcespicker.filterSourceChats")}
+              className="max-w-28 bg-transparent text-[0.6875rem] text-[var(--muted-foreground)] outline-none"
+            >
+              <option value="all">{localizeUi("ui.chat.chatsettingsdrawer.spriteLayoutAll")}</option>
+              <option value="conversation">{localizeUi("settings.modes.conversations")}</option>
+              <option value="roleplay">{localizeUi("ui.noodle.noodlehome.roleplays")}</option>
+              <option value="game">{localizeUi("ui.noodle.noodlehome.games")}</option>
+            </select>
+          )}
         </div>
         <div className="max-h-56 overflow-y-auto">
           {isLoading ? (
@@ -154,8 +167,12 @@ export function ChatContextSourcesPicker({ chatId }: { chatId: string }) {
                       <span>
                         {localizeUi("ui.chat.chatcontextsourcespicker.characterCount", { count: characterCount })}
                       </span>
-                      <Clock3 size="0.625rem" />
-                      <span>{localizeUi("ui.chat.chatcontextsourcespicker.currentDayResolvedAtGeneration")}</span>
+                      {!conversationsOnly && (
+                        <>
+                          <Clock3 size="0.625rem" />
+                          <span>{localizeUi("ui.chat.chatcontextsourcespicker.currentDayResolvedAtGeneration")}</span>
+                        </>
+                      )}
                     </span>
                   </span>
                   <span

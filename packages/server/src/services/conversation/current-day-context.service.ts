@@ -94,6 +94,14 @@ export function parseSourceCharacterIds(source: Pick<CurrentDayChatRow, "charact
   return parseIds(source.characterIds);
 }
 
+function isVisibleSourceMessage(message: MessageRow): boolean {
+  return (
+    (message.role === "user" || message.role === "assistant" || message.role === "narrator") &&
+    !hiddenFromAi(message.extra) &&
+    message.content.trim().length > 0
+  );
+}
+
 export function filterCurrentLogicalDayMessages(
   rows: MessageRow[],
   now: Date,
@@ -102,22 +110,13 @@ export function filterCurrentLogicalDayMessages(
 ): MessageRow[] {
   return rows.filter(
     (message) =>
-      (message.role === "user" || message.role === "assistant" || message.role === "narrator") &&
-      !hiddenFromAi(message.extra) &&
-      message.content.trim().length > 0 &&
+      isVisibleSourceMessage(message) &&
       isSameZonedLogicalDay(new Date(message.createdAt), now, timeZone, rolloverHour),
   );
 }
 
-export async function readCurrentDaySource(
-  db: DB,
-  source: CurrentDayChatRow,
-  now = new Date(),
-): Promise<SourceContextResult> {
-  const timeZone = sourceTimezone(source);
-  const rolloverHour = sourceRolloverHour(source);
-  const logicalDate = zonedLogicalDateKey(now, timeZone, rolloverHour);
-  const rows = (await db
+async function listSourceMessages(db: DB, chatId: string): Promise<MessageRow[]> {
+  return (await db
     .select({
       id: messages.id,
       chatId: messages.chatId,
@@ -128,8 +127,29 @@ export async function readCurrentDaySource(
       extra: messages.extra,
     })
     .from(messages)
-    .where(eq(messages.chatId, source.id))
+    .where(eq(messages.chatId, chatId))
     .orderBy(messages.createdAt, messages.id)) as MessageRow[];
+}
+
+/** Every message of a source that the AI may read, oldest first, with the clock that splits it into days. */
+export async function readVisibleSource(db: DB, source: CurrentDayChatRow) {
+  return {
+    metadata: asRecord(source.metadata),
+    timeZone: sourceTimezone(source),
+    rolloverHour: sourceRolloverHour(source),
+    messages: (await listSourceMessages(db, source.id)).filter(isVisibleSourceMessage),
+  };
+}
+
+export async function readCurrentDaySource(
+  db: DB,
+  source: CurrentDayChatRow,
+  now = new Date(),
+): Promise<SourceContextResult> {
+  const timeZone = sourceTimezone(source);
+  const rolloverHour = sourceRolloverHour(source);
+  const logicalDate = zonedLogicalDateKey(now, timeZone, rolloverHour);
+  const rows = await listSourceMessages(db, source.id);
   return {
     source,
     timeZone,
@@ -154,7 +174,7 @@ async function sourcePersonaName(db: DB, source: CurrentDayChatRow): Promise<str
   return (await resolveChatUserIdentity(createCharactersStorage(db), source))?.name || "User";
 }
 
-function escapeAttribute(value: string): string {
+export function escapeAttribute(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
@@ -179,20 +199,29 @@ function sourceMessageContent(message: MessageRow, source: CurrentDayChatRow): s
   return source.mode === "roleplay" ? conversationPromptHistoryContent(message, "roleplay") : message.content;
 }
 
+/** Formats a source's messages as `[time] Speaker: text` lines. */
+export async function createSourceLineFormatter(
+  db: DB,
+  source: CurrentDayChatRow,
+  timeZone: string | undefined,
+  wrapFormat: WrapFormat,
+): Promise<(message: MessageRow) => string> {
+  const names = await characterNames(db, source);
+  const personaName = await sourcePersonaName(db, source);
+  return (message) =>
+    `[${formatZonedConversationTime(new Date(message.createdAt), timeZone)}] ${sanitizePromptLeaf(speakerName(message, source, names, personaName), wrapFormat)}: ${sanitizePromptLeaf(sourceMessageContent(message, source), wrapFormat)}`;
+}
+
 async function formatSource(
   result: SourceContextResult,
   db: DB,
   wrapFormat: WrapFormat,
   explicit: boolean,
 ): Promise<string> {
-  const names = await characterNames(db, result.source);
-  const personaName = await sourcePersonaName(db, result.source);
+  const formatLine = await createSourceLineFormatter(db, result.source, result.timeZone, wrapFormat);
   const safeName = sanitizePromptLeaf(result.source.name || "Untitled chat", wrapFormat);
   const dayLabel = result.logicalDate;
-  const lines = result.messages.map(
-    (message) =>
-      `[${formatZonedConversationTime(new Date(message.createdAt), result.timeZone)}] ${sanitizePromptLeaf(speakerName(message, result.source, names, personaName), wrapFormat)}: ${sanitizePromptLeaf(sourceMessageContent(message, result.source), wrapFormat)}`,
-  );
+  const lines = result.messages.map(formatLine);
   const mode = result.source.mode as ContextSourceMode;
   if (wrapFormat === "xml") {
     const sourceTag = explicit ? "source_chat" : "source_conversation";

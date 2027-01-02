@@ -594,6 +594,18 @@ export function fitMessagesToContext(
   const degradedContextLabels: string[] = [];
   const hasAnnotatedHistory = hasRemovableHistory;
 
+  // Blocks marked as less important than the chat itself go first, oldest first.
+  while (estimatedTokensAfter > inputBudget && fittedMessages.length > 1) {
+    const index = fittedMessages.findIndex(
+      (message) => message.contextBoundary === "atomic" && message.contextDropFirst === true,
+    );
+    if (index < 0) break;
+    const removed = fittedMessages.splice(index, 1);
+    const label = removed[0]?.contextLabel;
+    if (label && !degradedContextLabels.includes(label)) degradedContextLabels.push(label);
+    estimatedTokensAfter -= estimateMessagesTokens(removed);
+  }
+
   // The estimate is a sum over messages, so subtract what each pass removes. Recounting the whole prompt after every
   // removal took over a minute for a chat of a few thousand messages far over its window.
   while (estimatedTokensAfter > inputBudget && fittedMessages.length > 1) {

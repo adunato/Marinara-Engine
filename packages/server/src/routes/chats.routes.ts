@@ -2639,12 +2639,14 @@ export async function chatsRoutes(app: FastifyInstance) {
     return { connected: true, chatId: req.params.id, targetChatId };
   });
 
-  // Directional, read-only source chats for Roleplay and Scene prompts.
+  // Directional, read-only source chats for Conversation, Roleplay and Scene prompts.
   app.get<{ Params: { id: string } }>("/:id/context-sources", async (req, reply) => {
     const chat = await storage.getById(req.params.id);
     if (!chat) return reply.status(404).send({ error: "Chat not found" });
-    if (chat.mode !== "roleplay") {
-      return reply.status(400).send({ error: "Context sources are available only for Roleplay and Scene chats" });
+    if (chat.mode !== "roleplay" && chat.mode !== "conversation") {
+      return reply
+        .status(400)
+        .send({ error: "Context sources are available only for Conversation, Roleplay and Scene chats" });
     }
     const links = await storage.listContextSources(req.params.id);
     return Promise.all(
@@ -2671,8 +2673,10 @@ export async function chatsRoutes(app: FastifyInstance) {
     const input = replaceChatContextSourcesSchema.parse(req.body);
     const chat = await storage.getById(req.params.id);
     if (!chat) return reply.status(404).send({ error: "Chat not found" });
-    if (chat.mode !== "roleplay") {
-      return reply.status(400).send({ error: "Context sources are available only for Roleplay and Scene chats" });
+    if (chat.mode !== "roleplay" && chat.mode !== "conversation") {
+      return reply
+        .status(400)
+        .send({ error: "Context sources are available only for Conversation, Roleplay and Scene chats" });
     }
     const sourceChatIds = Array.from(new Set(input.sourceChatIds));
     if (sourceChatIds.includes(req.params.id)) {
@@ -2681,7 +2685,8 @@ export async function chatsRoutes(app: FastifyInstance) {
     for (const sourceChatId of sourceChatIds) {
       const source = await storage.getById(sourceChatId);
       if (!source) return reply.status(404).send({ error: `Source chat not found: ${sourceChatId}` });
-      if (!isContextSourceMode(source.mode)) {
+      // A Conversation reads its sources' day and week summaries, which only Conversations keep.
+      if (chat.mode === "conversation" ? source.mode !== "conversation" : !isContextSourceMode(source.mode)) {
         return reply.status(400).send({ error: `Unsupported source chat mode: ${source.mode}` });
       }
     }
@@ -6017,6 +6022,14 @@ export async function chatsRoutes(app: FastifyInstance) {
         ? { lastAutomaticSummaryMessageId: inheritedLastAutomaticSummaryMessageId }
         : {}),
     });
+    // A Conversation's source chats are part of what its characters know, so the branch keeps them.
+    if (sourceChat.mode === "conversation") {
+      const contextSources = await storage.listContextSources(sourceChat.id);
+      await storage.replaceContextSources(
+        newChat.id,
+        contextSources.map((source) => source.sourceChatId),
+      );
+    }
     // Fix updatedAt: createMessage sets the chat's updatedAt to each message's
     // (preserved) timestamp, so after the loop the branched chat's updatedAt is
     // the last source message's original time. Reset it to now so the branch

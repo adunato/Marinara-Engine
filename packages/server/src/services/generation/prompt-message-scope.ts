@@ -9,6 +9,7 @@ export type GenerationPromptMessage = {
   contextKind?: "prompt" | "history" | "injection";
   contextBoundary?: "atomic";
   contextLabel?: string;
+  contextDropFirst?: boolean;
   characterId?: string | null;
   personaSnapshotName?: string | null;
   hiddenFromAICharacterIds?: string[];

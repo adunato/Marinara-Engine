@@ -767,11 +767,17 @@ import {
   CURRENT_DAY_AWARENESS_CONTEXT_LABEL,
   CURRENT_DAY_SOURCES_CONTEXT_LABEL,
   insertBeforeChatHistory,
+  type CurrentDayChatRow,
 } from "../services/conversation/current-day-context.service.js";
 import {
   buildConversationCurrentContextBlock,
   replaceConversationContextBlockForTarget,
 } from "./generate/conversation-context-block.js";
+import {
+  buildConversationSourceMessages,
+  listConversationSourceChats,
+  SOURCE_CHAT_CONTEXT_WARNINGS,
+} from "../services/conversation/source-chat-history.service.js";
 import { prepareConversationPromptHistory } from "./generate/conversation-history-runtime.js";
 import {
   orderConversationRespondersByDelay,
@@ -3521,6 +3527,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
         let conversationContextBlockValue = "";
         let conversationContextBlocksByCharacterId = new Map<string, string>();
         let conversationCrossChatAwarenessEnabled = false;
+        let conversationSourceChats: CurrentDayChatRow[] = [];
         let conversationScopesAwarenessToResponder = false;
         let conversationLorebookBlockValue = "";
         let conversationMemoriesBlockValue = "";
@@ -4751,9 +4758,17 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
           // (awarenessBlock is injected later, after persona info)
           const crossChatEnabled = chatMeta.crossChatAwareness !== false; // on by default
           conversationCrossChatAwarenessEnabled = crossChatEnabled;
+          // Source chats the user picked for this Conversation. Shared rooms never receive them.
+          if (!roomPolicy) conversationSourceChats = await listConversationSourceChats(chats, input.chatId);
           if (crossChatEnabled && !input.regenerateMessageId && !conversationScopesAwarenessToResponder) {
             const { buildAwarenessBlock } = await import("../services/conversation/awareness.service.js");
-            convoAwarenessBlock = await buildAwarenessBlock(app.db, input.chatId, characterIds, wrapFormat);
+            convoAwarenessBlock = await buildAwarenessBlock(
+              app.db,
+              input.chatId,
+              characterIds,
+              wrapFormat,
+              conversationSourceChats.map((source) => source.id),
+            );
           }
 
           const { connectedChatBlock, systemPromptAppend: connectedChatSystemPrompt } =
@@ -6381,6 +6396,19 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
 
         // ── Inject cross-chat awareness (after persona info so it appears right before chat history) ──
         insertBeforeChatHistory(finalMessages, conversationAwarenessMessages);
+
+        // A Conversation's source chats join every generation kind too, with their last days and older summaries.
+        if (conversationSourceChats.length > 0) {
+          insertBeforeChatHistory(
+            finalMessages,
+            await buildConversationSourceMessages({
+              db: app.db,
+              sources: conversationSourceChats,
+              fullDays: chatMeta.sourceChatFullDays,
+              wrapFormat,
+            }),
+          );
+        }
 
         // Source chats the user picked for this Roleplay or Scene. Their current-day transcripts are read for every
         // generation kind, so a regenerated or impersonated turn sees what the original did. Shared rooms never
@@ -9393,7 +9421,13 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
             let responderAwarenessBlock: string | null = null;
             if (conversationCrossChatAwarenessEnabled && !input.regenerateMessageId) {
               const { buildAwarenessBlock } = await import("../services/conversation/awareness.service.js");
-              responderAwarenessBlock = await buildAwarenessBlock(app.db, input.chatId, [targetCharId], wrapFormat);
+              responderAwarenessBlock = await buildAwarenessBlock(
+                app.db,
+                input.chatId,
+                [targetCharId],
+                wrapFormat,
+                conversationSourceChats.map((source) => source.id),
+              );
             }
             gameAwareMessagesForGen = [...gameAwareMessagesForGen];
             insertBeforeChatHistory(
@@ -9681,6 +9715,7 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
               ...(message.contextKind ? { contextKind: message.contextKind } : {}),
               ...(message.contextBoundary ? { contextBoundary: message.contextBoundary } : {}),
               ...(message.contextLabel ? { contextLabel: message.contextLabel } : {}),
+              ...(message.contextDropFirst ? { contextDropFirst: true } : {}),
               ...(message.images?.length ? { images: message.images } : {}),
               ...(message.files?.length ? { files: message.files } : {}),
               ...(message.providerMetadata ? { providerMetadata: message.providerMetadata } : {}),
@@ -9955,10 +9990,12 @@ export async function generateRoutes(app: FastifyInstance, options: GenerateRout
               sendSseEvent(reply, {
                 type: "context_warning",
                 data: {
-                  code: "current_day_context_left_out",
+                  ...(SOURCE_CHAT_CONTEXT_WARNINGS[label] ?? {
+                    code: "current_day_context_left_out",
+                    message:
+                      "Today's messages from other chats did not fit this model's context window, so they were left out of this reply.",
+                  }),
                   label,
-                  message:
-                    "Today's messages from other chats did not fit this model's context window, so they were left out of this reply.",
                 },
               });
             }

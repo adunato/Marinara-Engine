@@ -691,6 +691,7 @@ function appendPromptMessageContent(target: PromptRoleMessage, source: PromptRol
   // Text joined to an atomic block is no longer that block, so it must not be left out with it.
   delete target.contextBoundary;
   delete target.contextLabel;
+  delete target.contextDropFirst;
   if (source.images?.length) {
     target.images = [...(target.images ?? []), ...source.images];
   }
